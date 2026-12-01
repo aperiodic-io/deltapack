@@ -96,7 +96,6 @@ code { font-family: var(--mono); font-size: 0.88em; }
 section { padding-block: clamp(56px, 8vw, 104px); border-top: 1px solid var(--line); }
 .sec-head { display: flex; flex-direction: column; gap: 14px; margin-bottom: 40px; }
 .lattice { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; border: 1px solid var(--line); background: var(--line); }
-.lattice.two { grid-template-columns: repeat(2, 1fr); }
 .cell { padding: 26px 24px 28px; display: flex; flex-direction: column; gap: 10px; min-width: 0; background: var(--surface); }
 .cell h3 { font: 600 1.05rem var(--text); margin: 0; }
 .cell p { color: var(--muted); font-size: 0.98rem; }
@@ -186,7 +185,7 @@ footer { border-top: 1px solid var(--line); padding-block: 32px 48px; display: f
   .nav-links { display: none; }
   .hero .wrap { padding-top: 36svh; }
   .pill { font-size: 0.62rem; padding: 5px 10px; }
-  .lattice, .lattice.two, .calc, .disk, .byoc, .delta { grid-template-columns: 1fr; }
+  .lattice, .calc, .disk, .byoc, .delta { grid-template-columns: 1fr; }
   .byoc .btn { justify-self: start; }
   .calc > div + div, .disk > div + div, .delta > div + div { border-left: 0; border-top: 1px solid var(--line); }
   .ev { grid-template-columns: 3.2em minmax(0, 1fr) 4.6em 4.6em; gap: 10px; padding: 0 14px; }
@@ -1140,31 +1139,6 @@ export OTEL_EXPORTER_OTLP_HEADERS="Authorization=ApiKey &lt;key&gt;"</pre>
 </div>
 <!-- /integrations -->
     <p class="fine"><a href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md">The integrations guide</a> covers each one. LiteLLM, Kong and Portkey run against deltapack in CI on every pull request.</p>
-  </section>
-
-  <section id="not">
-    <div class="sec-head">
-      <p class="label">What it is not</p>
-      <h2>Keep your backend for search; keep deltapack for the bodies</h2>
-    </div>
-    <div class="lattice two">
-      <div class="cell">
-        <h3>Not a query engine</h3>
-        <p><code>log show</code> finds records by trace and time and writes JSON lines for other tools to query. Keep your tracing backend for search and dashboards.</p>
-      </div>
-      <div class="cell">
-        <h3>Not a general log compressor</h3>
-        <p>The gain comes from records that repeat earlier records, as LLM requests and spans do. On logs without that shape, expect what zstd gives.</p>
-      </div>
-      <div class="cell">
-        <h3>Not fast enough for everything</h3>
-        <p>One record per span writes at about 12 MB/s on one core, because each span is tried against several candidate bases.</p>
-      </div>
-      <div class="cell">
-        <h3>Not a redaction layer</h3>
-        <p>A record is the body as it was sent, which is what makes replay exact. Redact where the content is produced.</p>
-      </div>
-    </div>
   </section>
 
   <footer>
