@@ -48,13 +48,15 @@ code { font-family: var(--mono); font-size: 0.88em; }
 .nav-links a:hover { color: var(--ink); }
 .pill { font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; border: 1px solid var(--stored); border-radius: 99px; padding: 6px 13px; color: var(--stored-text); white-space: nowrap; text-decoration: none; }
 
-/* hero */
-.hero { padding-block: clamp(40px, 7vw, 88px) clamp(40px, 6vw, 72px); display: flex; flex-direction: column; align-items: center; text-align: center; gap: 24px; }
-.hero .hero-mark { width: clamp(180px, 26vw, 280px); height: auto; margin-bottom: 8px; }
-.hero h1 { max-width: 12em; }
+/* hero: the mark as a tunnel you travel into. Each triangle born at the centre is a new turn;
+   every ninth is orange, a stored turn flying past. Drawn by the first script below. */
+.hero { position: relative; min-height: min(88svh, 860px); display: flex; align-items: flex-end; background: var(--ink); overflow: hidden; }
+.hero canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.hero .wrap { position: relative; width: 100%; padding-block: clamp(24px, 4vw, 48px); }
+.hero-plate { background: var(--paper); border: 1px solid var(--ink); max-width: 36rem; padding: clamp(22px, 3vw, 34px); display: flex; flex-direction: column; gap: 18px; }
+.hero h1 { font-size: clamp(2.3rem, 5vw, 3.7rem); }
 .hero h1 em { font-style: normal; color: var(--stored); }
-.hero .lede { max-width: 32em; }
-.hero .cta { justify-content: center; }
+.after-hero { padding-top: clamp(40px, 6vw, 72px); }
 .cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; }
 .btn { display: inline-flex; align-items: center; gap: 8px; font: 500 0.98rem var(--text); padding: 12px 20px; border-radius: 99px; text-decoration: none; border: 1px solid var(--ink); }
 .btn-solid { background: var(--ink); color: var(--paper); }
@@ -177,6 +179,7 @@ footer { border-top: 1px solid var(--line); padding-block: 32px 48px; display: f
 
 @media (max-width: 760px) {
   .nav-links { display: none; }
+  .hero .wrap { padding-top: 36svh; }
   .pill { font-size: 0.62rem; padding: 5px 10px; }
   .lattice, .lattice.two, .calc, .disk, .byoc, .delta { grid-template-columns: 1fr; }
   .byoc .btn { justify-self: start; }
@@ -203,16 +206,24 @@ footer { border-top: 1px solid var(--line); padding-block: 32px 48px; display: f
     <a class="pill" href="https://github.com/aperiodic-io/deltapack">Open source · Apache-2.0</a>
   </nav>
 
-  <header class="hero" id="top">
-    <img class="hero-mark" src="deltapack-mark.svg" alt="" width="100" height="100">
-    <p class="label">A compression codec for LLM logs and traces</p>
-    <h1>Keep every prompt, <em>at a hundredth of the bytes.</em></h1>
-    <p class="lede">Every LLM call is logged with its whole prompt, and every prompt is the previous prompt plus one turn. Deltapack stores each record as a delta against the earlier record it shares the most with: about 100× smaller, byte-exact, and any record reads back on its own.</p>
-    <div class="cta">
-      <a class="btn btn-solid" href="#start">Try it in a minute</a>
-      <a class="btn btn-line" href="https://github.com/aperiodic-io/deltapack">View on GitHub</a>
+</div>
+
+<header class="hero" id="top">
+  <canvas id="tunnel" aria-hidden="true"></canvas>
+  <div class="wrap">
+    <div class="hero-plate">
+      <p class="label">A compression codec for LLM logs and traces</p>
+      <h1>Keep every prompt, <em>at a hundredth of the bytes.</em></h1>
+      <p class="lede">Every LLM call is logged with its whole prompt, and every prompt is the previous prompt plus one turn. Deltapack stores each record as a delta against the earlier record it shares the most with: about 100× smaller, byte-exact, and any record reads back on its own.</p>
+      <div class="cta">
+        <a class="btn btn-solid" href="#start">Try it in a minute</a>
+        <a class="btn btn-line" href="https://github.com/aperiodic-io/deltapack">View on GitHub</a>
+      </div>
     </div>
-  </header>
+  </div>
+</header>
+
+<div class="wrap after-hero">
 
   <div class="stream" aria-label="An example agent trace: each span re-sends the whole prompt, and deltapack stores only the turn it adds.">
     <div class="stream-head"><span>deltapack collect --record-dir ~/deltapack</span><span class="live">recording</span></div>
@@ -1153,6 +1164,55 @@ export OTEL_EXPORTER_OTLP_HEADERS="Authorization=ApiKey &lt;key&gt;"</pre>
   </footer>
 </div>
 
+<script>
+(function () {
+  // The hero tunnel: nested triangles of the mark, scaled by q per turn, travelling outward with
+  // time and scroll. Triangle n keeps its colour as it grows, so nothing flickers.
+  var cv = document.getElementById('tunnel'), g = cv.getContext('2d'), hero = cv.parentNode, plate = hero.querySelector('.hero-plate');
+  var INK = '#111111', PAPER = '#FFFFFF', STORED = '#E9754D', Q = 0.86;
+  var still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var W = 0, H = 0, twist = 0.04, aim = 0.04, seen = true;
+  function size() {
+    var d = Math.min(2, window.devicePixelRatio || 1);
+    W = hero.clientWidth; H = hero.clientHeight;
+    cv.width = Math.round(W * d); cv.height = Math.round(H * d);
+    g.setTransform(d, 0, 0, d, 0, 0);
+    draw(still ? 3 : performance.now() / 1000);
+  }
+  function tri(cx, cy, r, rot) {
+    for (var k = 0; k < 3; k++) {
+      var a = rot - Math.PI / 2 + k * 2 * Math.PI / 3;
+      g[k ? 'lineTo' : 'moveTo'](cx + r * Math.cos(a), cy + r * Math.sin(a));
+    }
+    g.closePath();
+  }
+  function draw(t) {
+    // Vanishing point clear of the headline: right of it on wide screens, above it on phones.
+    var wide = W >= 760, cx = W * (wide ? 0.7 : 0.5), cy = wide ? H * 0.44 : plate.offsetTop / 2;
+    var maxR = Math.hypot(W, H), T = t * 0.35 + (still ? 0 : window.scrollY / 260);
+    g.fillStyle = INK; g.fillRect(0, 0, W, H);
+    for (var n = Math.floor(T) - 60; ; n++) {
+      var r = maxR * Math.pow(Q, n - T);
+      if (r > maxR * 4.5) continue;
+      if (r < 1.5) break;
+      g.beginPath(); tri(cx, cy, r, (n - T) * twist);
+      g.fillStyle = ((n % 9) + 9) % 9 === 0 || r * Q < 1.5 ? STORED : (n & 1 ? INK : PAPER);
+      g.fill();
+    }
+  }
+  function frame(now) {
+    if (seen) { twist += (aim - twist) * 0.05; draw(now / 1000); }
+    requestAnimationFrame(frame);
+  }
+  new ResizeObserver(size).observe(hero);
+  if (!still) {
+    new IntersectionObserver(function (e) { seen = e[0].isIntersecting; }).observe(hero);
+    hero.addEventListener('pointermove', function (e) { aim = 0.04 + (e.clientX / W - 0.5) * 0.3; });
+    hero.addEventListener('pointerleave', function () { aim = 0.04; });
+    requestAnimationFrame(frame);
+  }
+})();
+</script>
 <script>
 (function () {
   // The trace panel: an agent's chat spans, each re-sending the whole prompt. Each span stores
