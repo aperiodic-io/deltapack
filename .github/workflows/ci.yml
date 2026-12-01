@@ -31,6 +31,8 @@ jobs:
         env: { RUSTDOCFLAGS: -D warnings }
       # what crates.io would receive builds on its own
       - run: cargo package --locked --all-features
+      # the site's integrations section is what scripts/site_integrations.py makes of the guide
+      - run: python3 -m unittest tests/site/test_site.py -v
 
   test:
     runs-on: ubuntu-24.04

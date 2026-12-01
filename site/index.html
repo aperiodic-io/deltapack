@@ -147,10 +147,25 @@ input[type=range] { width: 100%; accent-color: var(--stored); }
 .scroll { overflow-x: auto; margin-top: 28px; }
 
 /* integrations */
-.groups { display: flex; flex-direction: column; gap: 22px; }
-.group { display: grid; grid-template-columns: 11em minmax(0, 1fr); gap: 16px; }
-.chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.chips span { border: 1px solid var(--line); border-radius: 99px; padding: 4px 12px; font-size: 0.9rem; }
+.int-find { width: 100%; max-width: 24em; font: inherit; font-size: 0.98rem; padding: 10px 18px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface); color: var(--ink); }
+.int-groups { display: flex; flex-direction: column; gap: 36px; }
+.int-group h3 { margin: 0 0 12px; font-weight: 400; }
+.ints { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
+.int { background: var(--surface); min-width: 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.int[open] { grid-column: 1 / -1; }
+.int summary { display: flex; align-items: center; gap: 12px; padding: 14px 16px; cursor: pointer; list-style: none; }
+.int summary::-webkit-details-marker { display: none; }
+.int summary:hover .int-name, .int[open] .int-name { color: var(--stored-text); }
+.int summary img, .mono { width: 24px; height: 24px; flex: none; }
+.mono { display: grid; place-items: center; border: 1px solid var(--line); border-radius: 6px; font: 500 0.8rem var(--mono); color: var(--muted); }
+.int-text { display: flex; flex-direction: column; min-width: 0; }
+.int-name { font-weight: 500; font-size: 0.95rem; line-height: 1.3; }
+.carries { font: 0.66rem var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+.int[open] summary { border-bottom: 1px solid var(--line); }
+.int-body { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.int-body pre { background: var(--code); border: 1px solid var(--line); padding: 12px 16px; }
+.how { color: var(--muted); font-size: 0.95rem; white-space: pre-line; max-width: 52em; }
+.int-more { font-size: 0.9rem; color: var(--stored-text); }
 
 /* DPD1, as logsi's BYOC box */
 .byoc { margin-top: 28px; border: 1px solid var(--ink); display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr) auto; gap: 24px 32px; align-items: center; padding: 26px 24px; }
@@ -169,7 +184,8 @@ footer { border-top: 1px solid var(--line); padding-block: 32px 48px; display: f
   .ev { grid-template-columns: 3.2em minmax(0, 1fr) 4.6em 4.6em; gap: 10px; padding: 0 14px; }
   .ev .bar, .ev .barh { display: none; }
   .stream-head, .stream-foot { padding: 12px 14px; }
-  .group { grid-template-columns: 1fr; gap: 10px; }
+  .ints { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .int summary { padding: 12px; gap: 10px; }
 }
 </style>
 
@@ -384,14 +400,725 @@ deltapack log show  ~/deltapack/*.dpk   <span class="c"># one JSON line per span
     <div class="sec-head">
       <p class="label">Integrations</p>
       <h2>Works with what you run</h2>
-      <p class="lede">Step-by-step setup for 20 coding agents, 25 SDKs and frameworks, 15 gateways, cloud platform logs, telemetry pipelines and 20 backends, with what each export carries.</p>
+      <p class="lede">Coding agents, agent frameworks, gateways, cloud platform logs, telemetry pipelines, inference servers and the backends you forward to. Open one for its setup.</p>
+      <input class="int-find" type="search" placeholder="Find your tool" aria-label="Find an integration" id="int-find">
     </div>
-    <div class="groups">
-      <div class="group"><p class="label">Coding agents</p><div class="chips"><span>Claude Code</span><span>Claude Agent SDK</span><span>Gemini CLI</span><span>Qwen Code</span><span>GitHub Copilot CLI</span><span>VS Code Copilot</span><span>Goose</span><span>Codex CLI</span><span>OpenHands</span><span>Aider</span><span>SWE-agent</span><span>Zed</span></div></div>
-      <div class="group"><p class="label">SDKs, frameworks</p><div class="chips"><span>OpenTelemetry GenAI</span><span>OpenLLMetry</span><span>OpenInference</span><span>LangChain, LangGraph</span><span>LlamaIndex</span><span>OpenAI Agents SDK</span><span>Vercel AI SDK</span><span>Mastra</span><span>CrewAI</span><span>Pydantic AI</span><span>Google ADK</span><span>Semantic Kernel</span></div></div>
-      <div class="group"><p class="label">Gateways</p><div class="chips"><span>LiteLLM</span><span>Kong AI Gateway</span><span>Portkey</span><span>Apache APISIX</span><span>Bifrost</span><span>TensorZero</span><span>Envoy AI Gateway</span><span>OpenRouter</span><span>Cloudflare AI Gateway</span><span>Helicone</span></div></div>
-      <div class="group"><p class="label">Forward to</p><div class="chips"><span>Langfuse</span><span>Arize Phoenix</span><span>LangSmith</span><span>Braintrust</span><span>Opik</span><span>W&amp;B Weave</span><span>Logfire</span><span>Datadog</span><span>Honeycomb</span><span>Grafana Cloud</span><span>Elastic</span><span>Any OTLP endpoint</span></div></div>
-    </div>
+    <!-- integrations: generated by scripts/site_integrations.py -->
+<div class="int-groups">
+<div class="int-group"><h3 class="label">Coding agents · 18</h3><div class="ints">
+<details class="int" data-name="Claude Code"><summary><img src="logos/claude-code.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Claude Code</span><span class="carries">full request</span></span></summary><div class="int-body">
+<p class="how"><b>A.</b> Export logs to the collector, with raw API bodies on:</p>
+<pre>export CLAUDE_CODE_ENABLE_TELEMETRY=1
+export OTEL_LOGS_EXPORTER=otlp OTEL_METRICS_EXPORTER=otlp
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+export OTEL_LOG_RAW_API_BODIES=1            # the full request and response JSON, as log events
+export CLAUDE_CODE_OTEL_CONTENT_MAX_LENGTH=67108864   # inline bodies are cut at 60 KB otherwise</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#claude-code">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Claude Agent SDK"><summary><img src="logos/claude-agent-sdk.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Claude Agent SDK</span><span class="carries">full request</span></span></summary><div class="int-body">
+<pre>from claude_agent_sdk import ClaudeAgentOptions
+otel = {"CLAUDE_CODE_ENABLE_TELEMETRY": "1", "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf", "OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:4318",
+        "OTEL_LOG_RAW_API_BODIES": "1", "CLAUDE_CODE_OTEL_CONTENT_MAX_LENGTH": "67108864",
+        "OTEL_LOGS_EXPORT_INTERVAL": "1000"}
+options = ClaudeAgentOptions(env=otel)   # merged onto os.environ</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#claude-agent-sdk">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Gemini CLI"><summary><img src="logos/gemini-cli.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Gemini CLI</span><span class="carries">messages</span></span></summary><div class="int-body">
+<p class="how"><b>A.</b> It exports gRPC to <code>:4317</code> by default, and prompts are on by default. In
+<code>.gemini/settings.json</code>:</p>
+<pre>{ "telemetry": { "enabled": true, "target": "local", "otlpEndpoint": "http://127.0.0.1:4317",
+                 "otlpProtocol": "grpc", "logPrompts": true, "traces": true } }</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#gemini-cli">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Qwen Code"><summary><img src="logos/qwen-code.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Qwen Code</span><span class="carries">messages</span></span></summary><div class="int-body">
+<p class="how"><b>A.</b> A Gemini CLI fork with the same <code>telemetry</code> block, defaulting to gRPC. In
+<code>~/.qwen/settings.json</code>:</p>
+<pre>{ "telemetry": { "enabled": true, "otlpEndpoint": "http://127.0.0.1:4317", "otlpProtocol": "grpc",
+                 "logPrompts": true, "includeSensitiveSpanAttributes": true,
+                 "sensitiveSpanAttributeMaxLength": 67108864 } }</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#qwen-code">Full setup in the guide →</a></div></details>
+<details class="int" data-name="GitHub Copilot CLI"><summary><img src="logos/github-copilot-cli.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">GitHub Copilot CLI</span><span class="carries">messages</span></span></summary><div class="int-body">
+<p class="how"><b>A.</b> OTLP/HTTP only, no gRPC. Content capture is opt-in.</p>
+<pre>export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=SPAN_ONLY</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#github-copilot-cli">Full setup in the guide →</a></div></details>
+<details class="int" data-name="VS Code Copilot Chat"><summary><img src="logos/vs-code-copilot-chat.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">VS Code Copilot Chat</span><span class="carries">messages</span></span></summary><div class="int-body">
+<p class="how"><b>A.</b> In VS Code settings:</p>
+<pre>{ "github.copilot.chat.otel.enabled": true,
+  "github.copilot.chat.otel.exporterType": "otlp-http",
+  "github.copilot.chat.otel.otlpEndpoint": "http://127.0.0.1:4318",
+  "github.copilot.chat.otel.captureContent": true,
+  "github.copilot.chat.otel.maxAttributeSizeChars": 0 }</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#vs-code-copilot-chat">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Goose"><summary><img src="logos/goose.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Goose</span><span class="carries">messages</span></span></summary><div class="int-body">
+<p class="how"><b>A.</b> Goose reads the standard variables and appends <code>/v1/traces</code> itself:</p>
+<pre>export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+export OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#goose">Full setup in the guide →</a></div></details>
+<details class="int" data-name="OpenAI Codex CLI"><summary><img src="logos/openai-codex-cli.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">OpenAI Codex CLI</span><span class="carries">prompts only</span></span></summary><div class="int-body">
+<p class="how"><b>B (full context).</b> Only the user-level <code>~/.codex/config.toml</code> is read for providers. A project's
+<code>.codex/config.toml</code> is ignored for these keys.</p>
+<pre>model_provider = "deltapack"</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#openai-codex-cli">Full setup in the guide →</a></div></details>
+<details class="int" data-name="OpenHands"><summary><img src="logos/openhands.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">OpenHands</span></span></summary><div class="int-body">
+<p class="how"><b>A.</b> In the Docker web app, pass these through <code>OH_AGENT_SERVER_ENV</code>; the app container does not
+hand them to the agent.</p>
+<pre>export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+export OTEL_EXPORTER_OTLP_TRACES_PROTOCOL=http/protobuf</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#openhands">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Kilo Code"><summary><img src="logos/kilo-code.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Kilo Code</span></span></summary><div class="int-body">
+<p class="how"><b>A.</b> The CLI exports OTLP/HTTP whenever the endpoint is set:</p>
+<pre>export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#kilo-code">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Cline and Roo Code"><summary><img src="logos/cline-and-roo-code.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Cline and Roo Code</span><span class="carries">metadata only</span></span></summary><div class="int-body">
+<p class="how"><b>B.</b> Both are VS Code extensions, configured in the UI:
+- <b>Anthropic provider:</b> tick "Use custom base URL" and enter <code>http://127.0.0.1:8080</code>.
+- <b>OpenAI Compatible provider:</b> set "Base URL" to <code>http://127.0.0.1:8081/v1</code>.</p>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#cline-and-roo-code">Full setup in the guide →</a></div></details>
+<details class="int" data-name="OpenCode"><summary><img src="logos/opencode.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">OpenCode</span><span class="carries">no OTel</span></span></summary><div class="int-body">
+<p class="how"><b>B.</b> These are V2 keys, in <code>~/.config/opencode/opencode.json</code> or a project's <code>opencode.json</code>:</p>
+<pre>{ "providers": {
+    "anthropic": { "settings": { "baseURL": "http://127.0.0.1:8080" } },
+    "deltapack-openai": { "package": "@opencode/ai/providers/openai-compatible",
+                       "settings": { "baseURL": "http://127.0.0.1:8081/v1" } } } }</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#opencode">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Aider"><summary><span class="mono" aria-hidden="true">A</span><span class="int-text"><span class="int-name">Aider</span><span class="carries">no OTel</span></span></summary><div class="int-body">
+<p class="how"><b>B.</b> Aider goes through LiteLLM.</p>
+<pre>OPENAI_API_BASE=http://127.0.0.1:8081/v1 aider --model openai/&lt;model&gt;</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#aider">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Continue"><summary><span class="mono" aria-hidden="true">C</span><span class="int-text"><span class="int-name">Continue</span><span class="carries">no OTel</span></span></summary><div class="int-body">
+<p class="how"><b>B.</b> In <code>~/.continue/config.yaml</code>:</p>
+<pre>models:
+  - name: via-deltapack
+    provider: openai
+    model: &lt;model&gt;
+    apiBase: http://127.0.0.1:8081/v1
+    apiKey: &lt;key&gt;
+    roles: [chat, edit]</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#continue">Full setup in the guide →</a></div></details>
+<details class="int" data-name="SWE-agent and mini-swe-agent"><summary><span class="mono" aria-hidden="true">S</span><span class="int-text"><span class="int-name">SWE-agent and mini-swe-agent</span><span class="carries">no OTel</span></span></summary><div class="int-body">
+<p class="how"><b>B.</b> In SWE-agent's config YAML:</p>
+<pre>agent:
+  model:
+    name: openai/&lt;model&gt;
+    api_base: http://127.0.0.1:8081/v1</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#swe-agent-and-mini-swe-agent">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Crush"><summary><span class="mono" aria-hidden="true">C</span><span class="int-text"><span class="int-name">Crush</span><span class="carries">no OTel</span></span></summary><div class="int-body">
+<p class="how"><b>B.</b> In <code>~/.config/crush/crushrc</code>. Use <code>--type messages</code> for an Anthropic-compatible provider.</p>
+<pre>provider add deltapack --type completions --base-url "http://127.0.0.1:8081/v1" --api-key "$OPENAI_API_KEY"</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#crush">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Pi"><summary><span class="mono" aria-hidden="true">P</span><span class="int-text"><span class="int-name">Pi</span><span class="carries">no OTel</span></span></summary><div class="int-body">
+<p class="how"><b>B.</b> In <code>~/.pi/agent/models.json</code>. Setting only <code>baseUrl</code> keeps the provider's models and auth.</p>
+<pre>{ "providers": { "anthropic": { "baseUrl": "http://127.0.0.1:8080/v1" } } }</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#pi">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Zed"><summary><img src="logos/zed.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Zed</span><span class="carries">no OTel</span></span></summary><div class="int-body">
+<p class="how"><b>B.</b> Use <code>api_url</code> under <code>language_models</code> in Zed's settings: <code>http://127.0.0.1:8081/v1</code> for
+<code>openai_compatible</code>, <code>http://127.0.0.1:8080</code> for <code>anthropic_compatible</code>. Copy the exact nesting from
+the docs <i>(unverified)</i>. Zed-hosted models cannot be redirected.</p>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#zed">Full setup in the guide →</a></div></details>
+</div></div>
+<div class="int-group"><h3 class="label">Personal and autonomous agents · 8</h3><div class="ints">
+<details class="int" data-name="OpenClaw"><summary><img src="logos/openclaw.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">OpenClaw</span><span class="carries">messages</span></span></summary><div class="int-body">
+<p class="how"><b>A.</b> Install the official plugin, then turn on diagnostics in <code>~/.openclaw/openclaw.json</code>. It
+exports OTLP/HTTP protobuf only (gRPC is retired), so use <code>:4318</code>. OpenClaw appends <code>/v1/traces</code>,
+<code>/v1/metrics</code> and <code>/v1/logs</code> to <code>endpoint</code>.</p>
+<pre>openclaw plugins install @openclaw/diagnostics-otel</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#openclaw">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Hermes Agent"><summary><img src="logos/hermes-agent.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Hermes Agent</span><span class="carries">messages</span></span></summary><div class="int-body">
+<p class="how"><b>A.</b> Turn on NeMo Relay's observability component, in <code>~/.config/nemo-relay/plugins.toml</code> (or the
+file <code>HERMES_NEMO_RELAY_PLUGINS_TOML</code> names):</p>
+<pre>[[components]]
+kind = "observability"
+enabled = true</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#hermes-agent">Full setup in the guide →</a></div></details>
+<details class="int" data-name="nanobot"><summary><span class="mono" aria-hidden="true">N</span><span class="int-text"><span class="int-name">nanobot</span><span class="carries">no OTel</span></span></summary><div class="int-body">
+<p class="how"><b>B.</b> In <code>~/.nanobot/config.json</code>, set a provider's <code>apiBase</code>, with the version path where the
+endpoint needs one:</p>
+<pre>{ "providers": {
+    "custom":    { "apiKey": "&lt;key&gt;", "apiBase": "http://127.0.0.1:8081/v1" },
+    "anthropic": { "apiKey": "&lt;key&gt;", "apiBase": "http://127.0.0.1:8080" } } }</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#nanobot">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Open Interpreter"><summary><span class="mono" aria-hidden="true">O</span><span class="int-text"><span class="int-name">Open Interpreter</span><span class="carries">prompts only</span></span></summary><div class="int-body">
+<p class="how"><b>B.</b> In <code>~/.openinterpreter/config.toml</code>:</p>
+<pre>model_provider = "deltapack"</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#open-interpreter">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Letta"><summary><span class="mono" aria-hidden="true">L</span><span class="int-text"><span class="int-name">Letta</span></span></summary><div class="int-body">
+<p class="how"><b>B.</b> Agents on Letta Cloud call models from Letta's servers, which need a public endpoint. With the
+local backend, the model calls start on your machine:</p>
+<pre>letta --backend local connect lmstudio --base-url http://127.0.0.1:8081/v1</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#letta">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Agent Zero"><summary><span class="mono" aria-hidden="true">A</span><span class="int-text"><span class="int-name">Agent Zero</span><span class="carries">no OTel</span></span></summary><div class="int-body">
+<p class="how"><b>B.</b> In the web UI's Settings, pick "OpenAI Compatible" for each model slot (Main, Utility,
+Embedding), and set its API base URL to <code>http://host.docker.internal:8081/v1</code>. Agent Zero runs in
+Docker, so see <a href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#personal-and-autonomous-agents">In Docker?</a> above.</p>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#agent-zero">Full setup in the guide →</a></div></details>
+<details class="int" data-name="OpenManus"><summary><span class="mono" aria-hidden="true">O</span><span class="int-text"><span class="int-name">OpenManus</span><span class="carries">no OTel</span></span></summary><div class="int-body">
+<p class="how"><b>B.</b> In <code>config/config.toml</code>, the <code>[llm]</code> section's <code>base_url</code>. OpenManus calls every provider
+through an OpenAI-compatible client, so the path includes <code>/v1/</code>:</p>
+<pre>[llm]
+model = "&lt;model&gt;"
+base_url = "http://127.0.0.1:8080/v1/"
+api_key = "&lt;key&gt;"</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#openmanus">Full setup in the guide →</a></div></details>
+<details class="int" data-name="AutoGPT"><summary><span class="mono" aria-hidden="true">A</span><span class="int-text"><span class="int-name">AutoGPT</span><span class="carries">no OTel</span></span></summary><div class="int-body">
+<p class="how"><b>B.</b> In <code>autogpt_platform/backend/.env</code>, AutoPilot calls any OpenAI-compatible endpoint:</p>
+<pre>CHAT_USE_LOCAL=true
+CHAT_BASE_URL=http://host.docker.internal:8081/v1
+CHAT_API_KEY=&lt;key&gt;</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#autogpt">Full setup in the guide →</a></div></details>
+</div></div>
+<div class="int-group"><h3 class="label">Agent runtimes · 1</h3><div class="ints">
+<details class="int" data-name="NVIDIA OpenShell"><summary><img src="logos/nvidia-openshell.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">NVIDIA OpenShell</span></span></summary><div class="int-body">
+<p class="how"><b>A.</b> Turn on the agent trace relay in <code>~/.config/openshell/gateway.toml</code>
+(<a href="https://github.com/aperiodic-io/deltapack/blob/main/deploy/openshell/gateway.toml">deploy/openshell/gateway.toml</a>). The relay sets
+<code>OTEL_EXPORTER_OTLP_ENDPOINT</code> in each sandbox, so an agent with an OpenTelemetry SDK exports with no
+more configuration; the relay takes uncompressed OTLP/HTTP protobuf (it answers 415 to anything
+else), which is what it sets unless the agent overrides it. Turn the agent's content capture on as its own section says (for example
+<code>OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true</code> with <code>--env</code> on <code>openshell sandbox create</code>).
+Relayed spans carry <code>openshell.sandbox.id</code>, so <code>log show --attr openshell.sandbox.id=&lt;id&gt;</code> finds one
+sandbox's.</p>
+<pre>deltapack collect --record-dir ~/deltapack/openshell --listen 127.0.0.1:4318,127.0.0.1:4317</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#nvidia-openshell">Full setup in the guide →</a></div></details>
+</div></div>
+<div class="int-group"><h3 class="label">Agent workflow platforms · 9</h3><div class="ints">
+<details class="int" data-name="n8n"><summary><img src="logos/n8n.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">n8n</span><span class="carries">messages</span></span></summary><div class="int-body">
+<p class="how"><b>A.</b> OTLP traces, in preview since v2.19. Set these on every instance, workers included:</p>
+<pre>N8N_OTEL_ENABLED=true
+N8N_OTEL_EXPORTER_OTLP_ENDPOINT=http://host.docker.internal:4318
+N8N_OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf   # or grpc (v2.39 and later)
+N8N_OTEL_TRACES_PRODUCTION_ONLY=false           # export manual and test runs too</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#n8n">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Dify"><summary><img src="logos/dify.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Dify</span><span class="carries">messages</span></span></summary><div class="int-body">
+<p class="how"><b>A.</b> In the API and worker containers' environment:</p>
+<pre>ENABLE_OTEL=true
+OTLP_BASE_ENDPOINT=http://host.docker.internal:4318   # Dify appends /v1/traces and /v1/metrics
+OTEL_SAMPLING_RATE=1.0                                 # the default, 0.1, traces one request in ten</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#dify">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Langflow"><summary><img src="logos/langflow.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Langflow</span><span class="carries">messages</span></span></summary><div class="int-body">
+<p class="how"><b>A.</b> Point the Phoenix integration at the collector. It exports OTLP/HTTP protobuf to
+<code>&lt;endpoint&gt;/v1/traces</code>, with OpenInference's LangChain instrumentation, which records LLM inputs and
+outputs:</p>
+<pre>PHOENIX_COLLECTOR_ENDPOINT=http://127.0.0.1:4318</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#langflow">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Flowise"><summary><span class="mono" aria-hidden="true">F</span><span class="int-text"><span class="int-name">Flowise</span><span class="carries">messages</span></span></summary><div class="int-body">
+<p class="how"><b>A.</b> In the chatflow's Analytics settings, choose Phoenix. Create a "Phoenix API" credential with
+<b>Endpoint</b> <code>http://host.docker.internal:4318</code> and any <b>API Key</b>. Flowise exports OTLP/HTTP
+protobuf to <code>&lt;endpoint&gt;/v1/traces</code>, with OpenInference's LangChain instrumentation, which includes
+prompts and responses.</p>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#flowise">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Open WebUI"><summary><img src="logos/open-webui.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Open WebUI</span><span class="carries">metadata only</span></span></summary><div class="int-body">
+<p class="how"><b>B.</b> Point the OpenAI connection at the recording server:</p>
+<pre>OPENAI_API_BASE_URL=http://host.docker.internal:8081/v1</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#open-webui">Full setup in the guide →</a></div></details>
+<details class="int" data-name="LibreChat"><summary><span class="mono" aria-hidden="true">L</span><span class="int-text"><span class="int-name">LibreChat</span><span class="carries">metadata only</span></span></summary><div class="int-body">
+<p class="how"><b>B.</b> In <code>librechat.yaml</code>, add a custom endpoint. LibreChat appends <code>/chat/completions</code>:</p>
+<pre>endpoints:
+  custom:
+    - name: "via-deltapack"
+      apiKey: "${OPENAI_API_KEY}"
+      baseURL: "http://host.docker.internal:8081/v1"
+      models: { default: ["&lt;model&gt;"] }</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#librechat">Full setup in the guide →</a></div></details>
+<details class="int" data-name="AnythingLLM"><summary><span class="mono" aria-hidden="true">A</span><span class="int-text"><span class="int-name">AnythingLLM</span><span class="carries">no OTel</span></span></summary><div class="int-body">
+<p class="how"><b>B.</b> Use the Generic OpenAI provider, in the UI or in <code>.env</code>:</p>
+<pre>LLM_PROVIDER=generic-openai
+GENERIC_OPEN_AI_BASE_PATH=http://host.docker.internal:8081/v1
+GENERIC_OPEN_AI_API_KEY=&lt;key&gt;
+GENERIC_OPEN_AI_MODEL_PREF=&lt;model&gt;</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#anythingllm">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Activepieces"><summary><span class="mono" aria-hidden="true">A</span><span class="int-text"><span class="int-name">Activepieces</span></span></summary><div class="int-body">
+<p class="how"><b>B.</b> In Admin, AI Providers, add <b>Other (OpenAI Compatible)</b> with base URL
+<code>http://host.docker.internal:8081/v1</code>. The built-in OpenAI and Anthropic providers take no base URL.</p>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#activepieces">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Rivet"><summary><span class="mono" aria-hidden="true">R</span><span class="int-text"><span class="int-name">Rivet</span><span class="carries">no OTel</span></span></summary><div class="int-body">
+<p class="how"><b>B.</b> In Settings, <b>OpenAI Endpoint</b> takes the full URL: <code>http://127.0.0.1:8081/v1/chat/completions</code>.
+The Anthropic plugin's <b>Anthropic API Endpoint</b> (or <code>ANTHROPIC_API_ENDPOINT</code>) defaults to
+<code>https://api.anthropic.com/v1</code>, so use <code>http://127.0.0.1:8080/v1</code>.</p>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#rivet">Full setup in the guide →</a></div></details>
+</div></div>
+<div class="int-group"><h3 class="label">SDKs and agent frameworks · 22</h3><div class="ints">
+<details class="int" data-name="OpenTelemetry GenAI instrumentations"><summary><img src="logos/opentelemetry-genai-instrumentations.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">OpenTelemetry GenAI instrumentations</span></span></summary><div class="int-body">
+<p class="how">The official instrumentations now live in
+<a href="https://github.com/open-telemetry/opentelemetry-python-genai/tree/main/instrumentation">opentelemetry-python-genai</a>,
+packaged as <code>opentelemetry-instrumentation-genai-&lt;library&gt;</code>. That covers openai, anthropic,
+langchain, llama-index, crewai, dspy, agno, smolagents, openai-agents, claude-agent-sdk, bedrock
+and ollama, plus <code>opentelemetry-instrumentation-google-genai</code>. The older
+<code>opentelemetry-instrumentation-openai-v2</code> is deprecated.</p>
+<pre>pip install opentelemetry-distro opentelemetry-exporter-otlp-proto-http opentelemetry-instrumentation-genai-openai</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#opentelemetry-genai-instrumentations-python">Full setup in the guide →</a></div></details>
+<details class="int" data-name="OpenLLMetry"><summary><span class="mono" aria-hidden="true">O</span><span class="int-text"><span class="int-name">OpenLLMetry</span></span></summary><div class="int-body">
+<pre>pip install traceloop-sdk</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#openllmetry-traceloop">Full setup in the guide →</a></div></details>
+<details class="int" data-name="OpenInference"><summary><span class="mono" aria-hidden="true">O</span><span class="int-text"><span class="int-name">OpenInference</span></span></summary><div class="int-body">
+<p class="how">Instrumentors exist for openai, anthropic, langchain, llama-index, crewai, dspy, haystack,
+smolagents, agno, openai-agents, google-adk, google-genai, autogen-agentchat, pydantic-ai,
+strands-agents, claude-agent-sdk, litellm, bedrock, mistralai, groq and vertexai. Content is on by
+default.</p>
+<pre>pip install openinference-instrumentation-openai opentelemetry-sdk opentelemetry-exporter-otlp</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#openinference-arize">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Langfuse SDK"><summary><img src="logos/langfuse-sdk.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Langfuse SDK</span></span></summary><div class="int-body">
+<p class="how">Keep Langfuse and keep every span. Send the plain OTel exporter to <code>collect</code>, and forward to
+Langfuse. Langfuse takes OTLP/HTTP only, but <code>collect</code> turns gRPC exports into OTLP/HTTP protobuf.</p>
+<pre>deltapack collect --record-dir ~/deltapack/otel --forward https://cloud.langfuse.com/api/public/otel</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#langfuse-sdk">Full setup in the guide →</a></div></details>
+<details class="int" data-name="LangSmith"><summary><img src="logos/langsmith.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">LangSmith</span></span></summary><div class="int-body">
+<pre>pip install "langsmith[otel]" langchain</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#langsmith-langchain-langgraph">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Pydantic Logfire and Pydantic AI"><summary><img src="logos/pydantic-logfire-and-pydantic-ai.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Pydantic Logfire and Pydantic AI</span></span></summary><div class="int-body">
+<p class="how">Logfire exports OTLP/HTTP protobuf only.</p>
+<pre>import logfire
+logfire.configure(service_name="my-agent", send_to_logfire=False)   # reads OTEL_EXPORTER_OTLP_ENDPOINT
+logfire.instrument_pydantic_ai()</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#pydantic-logfire-and-pydantic-ai">Full setup in the guide →</a></div></details>
+<details class="int" data-name="LangChain and LangGraph"><summary><img src="logos/langchain-and-langgraph.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">LangChain and LangGraph</span></span></summary><div class="int-body">
+<p class="how">Any of three routes works:
+- LangSmith OTel, as above.
+- <code>opentelemetry-instrumentation-genai-langchain</code> with <code>LangChainInstrumentor().instrument()</code> and
+  the GenAI content flag.
+- <code>openinference-instrumentation-langchain</code>, with content on by default.</p>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#langchain-and-langgraph">Full setup in the guide →</a></div></details>
+<details class="int" data-name="LlamaIndex"><summary><img src="logos/llamaindex.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">LlamaIndex</span></span></summary><div class="int-body">
+<pre>pip install llama-index-observability-otel opentelemetry-exporter-otlp-proto-http</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#llamaindex">Full setup in the guide →</a></div></details>
+<details class="int" data-name="OpenAI Agents SDK"><summary><img src="logos/openai-agents-sdk.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">OpenAI Agents SDK</span></span></summary><div class="int-body">
+<p class="how">The SDK's own tracing is not OTel. In Python, bridge it:</p>
+<pre>pip install opentelemetry-instrumentation-genai-openai-agents</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#openai-agents-sdk">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Vercel AI SDK"><summary><img src="logos/vercel-ai-sdk.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Vercel AI SDK</span></span></summary><div class="int-body">
+<p class="how">Inputs and outputs are recorded by default. Current versions:</p>
+<pre>import { registerTelemetry } from "ai";
+import { OpenTelemetry } from "@ai-sdk/otel";
+registerTelemetry(new OpenTelemetry());</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#vercel-ai-sdk">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Mastra"><summary><img src="logos/mastra.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Mastra</span></span></summary><div class="int-body">
+<pre>npm install @mastra/otel-exporter @opentelemetry/exporter-trace-otlp-proto</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#mastra">Full setup in the guide →</a></div></details>
+<details class="int" data-name="CrewAI"><summary><img src="logos/crewai.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">CrewAI</span></span></summary><div class="int-body">
+<p class="how">CrewAI's built-in OTel is its own anonymous telemetry. Use an instrumentor:
+<code>opentelemetry-instrumentation-genai-crewai</code>, or <code>openinference-instrumentation-crewai</code> with
+<code>CrewAIInstrumentor().instrument(skip_dep_check=True, tracer_provider=tp)</code>. To silence CrewAI's
+telemetry, set <code>CREWAI_DISABLE_TELEMETRY=true</code>, not <code>OTEL_SDK_DISABLED</code>, which turns off your
+export as well.</p>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#crewai">Full setup in the guide →</a></div></details>
+<details class="int" data-name="AutoGen"><summary><img src="logos/autogen.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">AutoGen</span></span></summary><div class="int-body">
+<p class="how">The docs' example exports gRPC to <code>http://localhost:4317</code>, which <code>collect</code> takes as is. It uses the
+OpenLLMetry <code>opentelemetry-instrumentation-openai</code> with <code>OpenAIInstrumentor().instrument()</code>, so
+<code>TRACELOOP_TRACE_CONTENT</code> applies <i>(unverified)</i>.</p>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#autogen">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Microsoft Agent Framework"><summary><img src="logos/microsoft-agent-framework.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Microsoft Agent Framework</span></span></summary><div class="int-body">
+<p class="how">The protocol defaults to gRPC. Name the protocol for <code>:4318</code>.</p>
+<pre>pip install opentelemetry-exporter-otlp-proto-http</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#microsoft-agent-framework">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Semantic Kernel"><summary><img src="logos/semantic-kernel.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Semantic Kernel</span></span></summary><div class="int-body">
+<p class="how">Without one of these switches, no AI spans are emitted at all:
+- Python: <code>SEMANTICKERNEL_EXPERIMENTAL_GENAI_ENABLE_OTEL_DIAGNOSTICS_SENSITIVE=true</code>
+- C#: <code>AppContext.SetSwitch(&quot;Microsoft.SemanticKernel.Experimental.GenAI.EnableOTelDiagnosticsSensitive&quot;, true)</code>
+  and <code>.AddSource(&quot;Microsoft.SemanticKernel*&quot;)</code>.</p>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#semantic-kernel">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Spring AI"><summary><img src="logos/spring-ai.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Spring AI</span></span></summary><div class="int-body">
+<p class="how">Prompts and completions are emitted as logs, not span attributes, so export logs too. All of these
+default to false:</p>
+<pre>spring.ai.chat.observations.log-prompt=true
+spring.ai.chat.observations.log-completion=true
+spring.ai.chat.client.observations.log-prompt=true
+spring.ai.chat.client.observations.log-completion=true
+spring.ai.tools.observations.include-content=true</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#spring-ai">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Strands Agents"><summary><img src="logos/strands-agents.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Strands Agents</span></span></summary><div class="int-body">
+<pre>pip install 'strands-agents[otel]'</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#strands-agents">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Google ADK"><summary><img src="logos/google-adk.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Google ADK</span></span></summary><div class="int-body">
+<pre>pip install 'google-adk[otel]'</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#google-adk">Full setup in the guide →</a></div></details>
+<details class="int" data-name="smolagents"><summary><img src="logos/smolagents.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">smolagents</span></span></summary><div class="int-body">
+<pre>pip install 'smolagents[telemetry]'</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#smolagents">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Haystack"><summary><img src="logos/haystack.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Haystack</span></span></summary><div class="int-body">
+<p class="how">Since Haystack 3.0, tracing is off until you enable it, and content separately.</p>
+<pre>pip install opentelemetry-haystack opentelemetry-exporter-otlp</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#haystack">Full setup in the guide →</a></div></details>
+<details class="int" data-name="DSPy, Agno"><summary><span class="mono" aria-hidden="true">D</span><span class="int-text"><span class="int-name">DSPy, Agno</span></span></summary><div class="int-body">
+<p class="how">DSPy documents MLflow only. Agno needs an instrumentor before anything is exported. For either,
+use <code>opentelemetry-instrumentation-genai-dspy</code> or <code>-agno</code> with the GenAI content flag, or the
+OpenInference instrumentors, which capture content by default.</p>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#dspy-agno">Full setup in the guide →</a></div></details>
+<details class="int" data-name="LangChain4j, Genkit"><summary><span class="mono" aria-hidden="true">L</span><span class="int-text"><span class="int-name">LangChain4j, Genkit</span></span></summary><div class="int-body">
+<p class="how">Neither has a documented generic OTLP export that includes prompts. Point the model client at a
+recording server, <a href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#no-content-over-otel-change-the-provider-sdks-base-url-b">below</a>.</p>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#langchain4j-genkit">Full setup in the guide →</a></div></details>
+</div></div>
+<div class="int-group"><h3 class="label">LLM gateways · 15</h3><div class="ints">
+<details class="int" data-name="LiteLLM proxy"><summary><span class="mono" aria-hidden="true">L</span><span class="int-text"><span class="int-name">LiteLLM proxy</span></span></summary><div class="int-body">
+<p class="how"><b>A, payload logs.</b> The <code>generic_api</code> callback posts each call's <code>StandardLoggingPayload</code>, messages
+and response included. <code>log_format: single</code> posts one entry per request, so any request reads back
+on its own.</p>
+<pre>litellm_settings:
+  callbacks: ["deltapack"]
+callback_settings:
+  deltapack:
+    callback_type: generic_api
+    endpoint: http://deltapack-collect:4318/litellm
+    log_format: single        # json_array (default) | ndjson | single</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#litellm-proxy">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Kong AI Gateway"><summary><img src="logos/kong-ai-gateway.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Kong AI Gateway</span></span></summary><div class="int-body">
+<p class="how"><b>A.</b> Log payloads from <code>ai-proxy</code> and ship each entry with <code>http-log</code> (tested in Deltapack's CI).</p>
+<pre>plugins:
+  - name: ai-proxy
+    config:
+      max_request_body_size: 16777216       # default 1 MiB; 0 = nginx's limit
+      logging: { log_payloads: true, log_statistics: true }
+  - name: http-log
+    config:
+      http_endpoint: http://deltapack-collect:4318/kong
+      content_type: application/json</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#kong-ai-gateway">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Portkey"><summary><span class="mono" aria-hidden="true">P</span><span class="int-text"><span class="int-name">Portkey</span></span></summary><div class="int-body">
+<p class="how">The open-source gateway exports no logs. Its Enterprise build's experimental OTel push is
+<code>EXPERIMENTAL_GEN_AI_OTEL_TRACES_ENABLED</code>. Record in front of it with B (tested in Deltapack's CI):</p>
+<pre>deltapack server --listen 127.0.0.1:8090 --upstream http://localhost:8787 --record-dir ~/deltapack/portkey</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#portkey-open-source-gateway">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Apache APISIX"><summary><img src="logos/apache-apisix.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Apache APISIX</span></span></summary><div class="int-body">
+<pre>"plugins": {
+  "ai-proxy": { "provider": "openai", "auth": { "header": { "Authorization": "Bearer &lt;key&gt;" } },
+                "options": { "model": "gpt-4o" }, "logging": { "summaries": true, "payloads": true } },
+  "http-logger": { "uri": "http://deltapack-collect:4318/apisix", "concat_method": "new_line" }
+}</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#apache-apisix">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Bifrost"><summary><span class="mono" aria-hidden="true">B</span><span class="int-text"><span class="int-name">Bifrost</span></span></summary><div class="int-body">
+<p class="how">Content is exported by default.</p>
+<pre>{ "plugins": [ { "enabled": true, "name": "otel", "config": {
+    "service_name": "bifrost", "collector_url": "http://deltapack-collect:4318",
+    "trace_type": "genai_extension", "protocol": "http" } } ] }</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#bifrost">Full setup in the guide →</a></div></details>
+<details class="int" data-name="TensorZero"><summary><span class="mono" aria-hidden="true">T</span><span class="int-text"><span class="int-name">TensorZero</span></span></summary><div class="int-body">
+<p class="how">OTLP export is gRPC only, so use <code>:4317</code>.</p>
+<pre>[gateway]
+export.otlp.traces.enabled = true</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#tensorzero">Full setup in the guide →</a></div></details>
+<details class="int" data-name="agentgateway"><summary><span class="mono" aria-hidden="true">A</span><span class="int-text"><span class="int-name">agentgateway</span></span></summary><div class="int-body">
+<pre>frontendPolicies:
+  tracing:
+    host: deltapack-collect:4317         # gRPC by default; protocol: http is also documented
+    randomSampling: true
+    attributes:
+      llm.prompt: 'llm.prompt'           # CEL; the prompt is not in spans by default
+      llm.completion: 'llm.completion'</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#agentgateway">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Envoy AI Gateway"><summary><img src="logos/envoy-ai-gateway.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Envoy AI Gateway</span></span></summary><div class="int-body">
+<p class="how">Its OpenInference spans include full requests and responses by default. In Helm values:</p>
+<pre>extProc:
+  extraEnvVars:
+    - name: OTEL_EXPORTER_OTLP_ENDPOINT
+      value: http://deltapack-collect:4317
+    - name: OTEL_METRICS_EXPORTER
+      value: none</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#envoy-ai-gateway-agent-router">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Higress"><summary><img src="logos/higress.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Higress</span></span></summary><div class="int-body">
+<p class="how">The <code>ai-statistics</code> plugin copies chosen request fields into the access log:</p>
+<pre>attributes:
+  - key: question
+    value_source: request_body
+    value: messages.@reverse.0.content
+    apply_to_log: true</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#higress">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Traefik Hub AI Gateway"><summary><img src="logos/traefik-hub-ai-gateway.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Traefik Hub AI Gateway</span></span></summary><div class="int-body">
+<p class="how">Set the middleware's <code>observability.traces.level: content</code> to add input and output messages,
+system instructions and tool definitions to spans. Point Traefik's OTLP tracing exporter at
+<code>collect</code>; its keys are <i>(unverified)</i>.</p>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#traefik-hub-ai-gateway">Full setup in the guide →</a></div></details>
+<details class="int" data-name="OpenRouter"><summary><img src="logos/openrouter.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">OpenRouter</span></span></summary><div class="int-body">
+<p class="how">Or record the requests yourself (B):</p>
+<pre>deltapack server --listen 127.0.0.1:8083 --upstream https://openrouter.ai --record-dir ~/deltapack/openrouter</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#openrouter">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Cloudflare AI Gateway"><summary><img src="logos/cloudflare-ai-gateway.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Cloudflare AI Gateway</span></span></summary><div class="int-body">
+<p class="how">- <b>A.</b> The OTel export (configured in the dashboard) sends <code>gen_ai.prompt_json</code> and
+  <code>gen_ai.completion_json</code>. Point its URL at a public <code>collect</code>, with content type <code>protobuf</code> or
+  <code>json</code>.
+- <b>C.</b> Logpush encrypts <code>RequestBody</code> and <code>ResponseBody</code> with your RSA key, up to 1 MB per log.
+  Decrypt with Cloudflare's sample, then pack the JSON lines.</p>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#cloudflare-ai-gateway">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Helicone"><summary><span class="mono" aria-hidden="true">H</span><span class="int-text"><span class="int-name">Helicone</span></span></summary><div class="int-body">
+<p class="how">Webhooks cut bodies at 10 KB, so they don't reach <code>collect</code> whole. Record in front of it (B):</p>
+<pre>deltapack server --listen 127.0.0.1:8084 --upstream https://ai-gateway.helicone.ai --record-dir ~/deltapack/helicone</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#helicone">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Vercel AI Gateway"><summary><img src="logos/vercel-ai-gateway.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Vercel AI Gateway</span></span></summary><div class="int-body">
+<p class="how">Its traces and logs carry metadata only; the docs say "they don't include prompt or completion
+content". Record the requests (B) with <code>--upstream https://ai-gateway.vercel.sh</code>, and use the client
+base URL <code>http://127.0.0.1:8085/v1</code>.</p>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#vercel-ai-gateway">Full setup in the guide →</a></div></details>
+<details class="int" data-name="MLflow AI Gateway"><summary><img src="logos/mlflow-ai-gateway.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">MLflow AI Gateway</span></span></summary><div class="int-body">
+<p class="how">Usage tracking logs requests as MLflow traces. Whether payloads are included, and any export, is
+<i>(unverified)</i>. Use B.</p>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#mlflow-ai-gateway">Full setup in the guide →</a></div></details>
+</div></div>
+<div class="int-group"><h3 class="label">Cloud platform logs · 3</h3><div class="ints">
+<details class="int" data-name="AWS Bedrock"><summary><img src="logos/aws-bedrock.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">AWS Bedrock</span></span></summary><div class="int-body">
+<p class="how">Model invocation logging writes gzipped JSON to S3. <code>input.inputBodyJson</code> holds the full request
+inline, up to 100 KB. Larger bodies go to separate S3 objects that the record points to, and must be
+joined in.</p>
+<pre>aws bedrock put-model-invocation-logging-configuration --logging-config '{
+  "s3Config": {"bucketName": "my-bucket", "keyPrefix": "bedrock"}, "textDataDeliveryEnabled": true }'</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#aws-bedrock">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Azure API Management"><summary><img src="logos/azure-api-management.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Azure API Management</span></span></summary><div class="int-body">
+<p class="how">Enable "Log LLM messages", with prompts and completions, under the API's Azure Monitor diagnostic
+logs. Rows land in <code>ApiManagementGatewayLlmLog</code> (<code>RequestMessages</code>, <code>ResponseMessages</code>), split into
+32 KB chunks, with a 2 MB cap per request. Export the table as JSON lines, joining chunks on
+<code>CorrelationId</code>, then pack it (C).</p>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#azure-api-management-azure-openai">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Google Vertex AI"><summary><img src="logos/google-vertex-ai.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Google Vertex AI</span></span></summary><div class="int-body">
+<p class="how">Request-response logging (<code>setPublisherModelConfig</code> with <code>loggingConfig</code>) writes <code>full_request</code> and
+<code>full_response</code> to BigQuery. Pairs over 10 MB are not recorded.</p>
+<pre>bq query --format=json --max_rows=1000000 --nouse_legacy_sql 'SELECT * FROM `proj.ds.request_response_logging`' | jq -c '.[]' | deltapack log pack vertex.dpk</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#google-vertex-ai">Full setup in the guide →</a></div></details>
+</div></div>
+<div class="int-group"><h3 class="label">Telemetry pipelines · 6</h3><div class="ints">
+<details class="int" data-name="OpenTelemetry Collector"><summary><img src="logos/opentelemetry-collector.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">OpenTelemetry Collector</span></span></summary><div class="int-body">
+<pre>exporters:
+  otlp_http/deltapack:                 # formerly otlphttp, now a deprecated alias
+    endpoint: http://deltapack-collect:4318
+    compression: gzip
+service:
+  pipelines:
+    traces: { receivers: [otlp], exporters: [your_backend, otlp_http/deltapack] }
+    logs:   { receivers: [otlp], exporters: [your_backend, otlp_http/deltapack] }</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#opentelemetry-collector">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Grafana Alloy"><summary><img src="logos/grafana-alloy.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Grafana Alloy</span></span></summary><div class="int-body">
+<pre>otelcol.exporter.otlphttp "deltapack" {
+  client { endpoint = "http://deltapack-collect:4318" }
+}</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#grafana-alloy">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Fluent Bit"><summary><img src="logos/fluent-bit.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Fluent Bit</span></span></summary><div class="int-body">
+<pre>pipeline:
+  outputs:
+    - name: http
+      match: '*'
+      host: deltapack-collect
+      port: 4318
+      uri: /fluent-bit
+      format: json_lines
+      compress: gzip</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#fluent-bit">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Vector"><summary><span class="mono" aria-hidden="true">V</span><span class="int-text"><span class="int-name">Vector</span></span></summary><div class="int-body">
+<pre>sinks:
+  deltapack:
+    type: http
+    inputs: [llm_logs]
+    uri: http://deltapack-collect:4318/vector
+    encoding: { codec: json }
+    framing: { method: newline_delimited }
+    batch: { max_events: 1 }          # one event per record; omit to store batches
+    compression: gzip</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#vector">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Logstash"><summary><img src="logos/logstash.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Logstash</span></span></summary><div class="int-body">
+<pre>output { http { url =&gt; "http://deltapack-collect:4318/logstash" http_method =&gt; "post" format =&gt; "json" http_compression =&gt; true } }</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#logstash">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Filebeat"><summary><img src="logos/filebeat.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Filebeat</span></span></summary><div class="int-body">
+<p class="how">Filebeat has no HTTP or OTLP output. Ship through Logstash, or use its <code>file</code> output and pack the
+result.</p>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#filebeat">Full setup in the guide →</a></div></details>
+</div></div>
+<div class="int-group"><h3 class="label">Observability backends · 20</h3><div class="ints">
+<details class="int" data-name="Langfuse"><summary><img src="logos/langfuse.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Langfuse</span></span></summary><div class="int-body">
+<pre>deltapack collect --record-dir ~/deltapack --forward https://cloud.langfuse.com/api/public/otel
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Basic &lt;base64 pk:sk&gt;,x-langfuse-ingestion-version=4"</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#forwarding-to-an-observability-backend">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Arize Phoenix"><summary><span class="mono" aria-hidden="true">A</span><span class="int-text"><span class="int-name">Arize Phoenix</span></span></summary><div class="int-body">
+<pre>deltapack collect --record-dir ~/deltapack --forward http://&lt;host&gt;:6006
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer &lt;key&gt;"</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#forwarding-to-an-observability-backend">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Arize AX"><summary><span class="mono" aria-hidden="true">A</span><span class="int-text"><span class="int-name">Arize AX</span></span></summary><div class="int-body">
+<pre>deltapack collect --record-dir ~/deltapack --forward https://otlp.arize.com
+export OTEL_EXPORTER_OTLP_HEADERS="space_id=&lt;id&gt;,api_key=&lt;key&gt;"</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#forwarding-to-an-observability-backend">Full setup in the guide →</a></div></details>
+<details class="int" data-name="LangSmith"><summary><img src="logos/langsmith.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">LangSmith</span></span></summary><div class="int-body">
+<pre>deltapack collect --record-dir ~/deltapack --forward https://api.smith.langchain.com/otel
+export OTEL_EXPORTER_OTLP_HEADERS="x-api-key=&lt;key&gt;"</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#forwarding-to-an-observability-backend">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Braintrust"><summary><img src="logos/braintrust.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Braintrust</span></span></summary><div class="int-body">
+<pre>deltapack collect --record-dir ~/deltapack --forward https://api.braintrust.dev/otel
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer &lt;key&gt;,x-bt-parent=project_id:&lt;id&gt;"</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#forwarding-to-an-observability-backend">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Opik"><summary><span class="mono" aria-hidden="true">O</span><span class="int-text"><span class="int-name">Opik</span></span></summary><div class="int-body">
+<pre>deltapack collect --record-dir ~/deltapack --forward https://www.comet.com/opik/api/v1/private/otel
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=&lt;key&gt;,projectName=&lt;p&gt;,Comet-Workspace=&lt;w&gt;"</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#forwarding-to-an-observability-backend">Full setup in the guide →</a></div></details>
+<details class="int" data-name="W&amp;B Weave"><summary><img src="logos/w-b-weave.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">W&amp;B Weave</span></span></summary><div class="int-body">
+<pre>deltapack collect --record-dir ~/deltapack --forward https://trace.wandb.ai/otel
+export OTEL_EXPORTER_OTLP_HEADERS="wandb-api-key=&lt;key&gt;"</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#forwarding-to-an-observability-backend">Full setup in the guide →</a></div></details>
+<details class="int" data-name="MLflow"><summary><img src="logos/mlflow.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">MLflow</span></span></summary><div class="int-body">
+<pre>deltapack collect --record-dir ~/deltapack --forward http://&lt;host&gt;:5000
+export OTEL_EXPORTER_OTLP_HEADERS="x-mlflow-experiment-id=&lt;id&gt;"</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#forwarding-to-an-observability-backend">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Logfire"><summary><img src="logos/logfire.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Logfire</span></span></summary><div class="int-body">
+<pre>deltapack collect --record-dir ~/deltapack --forward https://logfire-us.pydantic.dev
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=&lt;write token&gt;"</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#forwarding-to-an-observability-backend">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Traceloop"><summary><span class="mono" aria-hidden="true">T</span><span class="int-text"><span class="int-name">Traceloop</span></span></summary><div class="int-body">
+<pre>deltapack collect --record-dir ~/deltapack --forward https://api.traceloop.com
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer &lt;key&gt;"</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#forwarding-to-an-observability-backend">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Laminar"><summary><span class="mono" aria-hidden="true">L</span><span class="int-text"><span class="int-name">Laminar</span></span></summary><div class="int-body">
+<pre>deltapack collect --record-dir ~/deltapack --forward https://api.lmnr.ai
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer &lt;project key&gt;"</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#forwarding-to-an-observability-backend">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Datadog"><summary><img src="logos/datadog.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Datadog</span></span></summary><div class="int-body">
+<pre>deltapack collect --record-dir ~/deltapack --forward &lt;your site's OTLP intake&gt;
+export OTEL_EXPORTER_OTLP_HEADERS="dd-api-key=&lt;key&gt;"</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#forwarding-to-an-observability-backend">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Honeycomb"><summary><span class="mono" aria-hidden="true">H</span><span class="int-text"><span class="int-name">Honeycomb</span></span></summary><div class="int-body">
+<pre>deltapack collect --record-dir ~/deltapack --forward https://api.honeycomb.io
+export OTEL_EXPORTER_OTLP_HEADERS="x-honeycomb-team=&lt;key&gt;"</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#forwarding-to-an-observability-backend">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Grafana Cloud"><summary><img src="logos/grafana-cloud.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Grafana Cloud</span></span></summary><div class="int-body">
+<pre>deltapack collect --record-dir ~/deltapack --forward https://otlp-gateway-&lt;zone&gt;.grafana.net/otlp
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Basic &lt;base64 instance:token&gt;"</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#forwarding-to-an-observability-backend">Full setup in the guide →</a></div></details>
+<details class="int" data-name="New Relic"><summary><img src="logos/new-relic.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">New Relic</span></span></summary><div class="int-body">
+<pre>deltapack collect --record-dir ~/deltapack --forward https://otlp.nr-data.net
+export OTEL_EXPORTER_OTLP_HEADERS="api-key=&lt;license key&gt;"</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#forwarding-to-an-observability-backend">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Dynatrace"><summary><img src="logos/dynatrace.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Dynatrace</span></span></summary><div class="int-body">
+<pre>deltapack collect --record-dir ~/deltapack --forward https://&lt;env&gt;.live.dynatrace.com/api/v2/otlp
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer &lt;platform token&gt;"</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#forwarding-to-an-observability-backend">Full setup in the guide →</a></div></details>
+<details class="int" data-name="SigNoz Cloud"><summary><span class="mono" aria-hidden="true">S</span><span class="int-text"><span class="int-name">SigNoz Cloud</span></span></summary><div class="int-body">
+<pre>deltapack collect --record-dir ~/deltapack --forward https://ingest.&lt;region&gt;.signoz.cloud:443
+export OTEL_EXPORTER_OTLP_HEADERS="signoz-ingestion-key=&lt;key&gt;"</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#forwarding-to-an-observability-backend">Full setup in the guide →</a></div></details>
+<details class="int" data-name="ClickStack / HyperDX"><summary><img src="logos/clickstack-hyperdx.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">ClickStack / HyperDX</span></span></summary><div class="int-body">
+<pre>deltapack collect --record-dir ~/deltapack --forward http://&lt;host&gt;:4318
+export OTEL_EXPORTER_OTLP_HEADERS="authorization=&lt;ingestion key&gt;"</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#forwarding-to-an-observability-backend">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Elastic"><summary><img src="logos/elastic.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Elastic</span></span></summary><div class="int-body">
+<pre>deltapack collect --record-dir ~/deltapack --forward &lt;your managed OTLP endpoint&gt;
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=ApiKey &lt;key&gt;"</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#forwarding-to-an-observability-backend">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Another OpenTelemetry Collector"><summary><img src="logos/another-opentelemetry-collector.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Another OpenTelemetry Collector</span></span></summary><div class="int-body">
+<pre>deltapack collect --record-dir ~/deltapack --forward http://&lt;host&gt;:4318</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#forwarding-to-an-observability-backend">Full setup in the guide →</a></div></details>
+</div></div>
+<div class="int-group"><h3 class="label">Self-hosted inference servers · 11</h3><div class="ints">
+<details class="int" data-name="vLLM"><summary><img src="logos/vllm.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">vLLM</span></span></summary><div class="int-body">
+<p class="how"><b>Its own prompt logging:</b> <code>--enable-log-requests</code>, prompts only at debug level, truncated; OTel spans carry no prompt text</p>
+<pre>deltapack server --listen 127.0.0.1:8080 --upstream http://localhost:8000 --record-dir ~/deltapack/vllm
+# then point the client at http://127.0.0.1:8080/v1</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#self-hosted-inference-servers">Full setup in the guide →</a></div></details>
+<details class="int" data-name="SGLang"><summary><span class="mono" aria-hidden="true">S</span><span class="int-text"><span class="int-name">SGLang</span></span></summary><div class="int-body">
+<p class="how"><b>Its own prompt logging:</b> <code>--log-requests --log-requests-level 3</code> (full)</p>
+<pre>deltapack server --listen 127.0.0.1:8080 --upstream http://localhost:30000 --record-dir ~/deltapack/sglang
+# then point the client at http://127.0.0.1:8080/v1</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#self-hosted-inference-servers">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Ollama"><summary><img src="logos/ollama.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Ollama</span></span></summary><div class="int-body">
+<p class="how"><b>Its own prompt logging:</b> none</p>
+<pre>deltapack server --listen 127.0.0.1:8080 --upstream http://localhost:11434 --record-dir ~/deltapack/ollama
+# then point the client at http://127.0.0.1:8080/v1</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#self-hosted-inference-servers">Full setup in the guide →</a></div></details>
+<details class="int" data-name="llama.cpp llama-server"><summary><span class="mono" aria-hidden="true">L</span><span class="int-text"><span class="int-name">llama.cpp llama-server</span></span></summary><div class="int-body">
+<p class="how"><b>Its own prompt logging:</b> <code>--log-prompts-dir</code> (debugging)</p>
+<pre>deltapack server --listen 127.0.0.1:8080 --upstream http://localhost:9931 --record-dir ~/deltapack/llama-cpp-llama-server
+# then point the client at http://127.0.0.1:8080/v1</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#self-hosted-inference-servers">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Hugging Face TGI"><summary><img src="logos/hugging-face-tgi.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Hugging Face TGI</span></span></summary><div class="int-body">
+<p class="how"><b>Its own prompt logging:</b> raise <code>--payload-limit</code> (2 MB default) for long prompts</p>
+<pre>deltapack server --listen 127.0.0.1:8080 --upstream http://localhost:3000 --record-dir ~/deltapack/hugging-face-tgi
+# then point the client at http://127.0.0.1:8080/v1</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#self-hosted-inference-servers">Full setup in the guide →</a></div></details>
+<details class="int" data-name="LM Studio"><summary><img src="logos/lm-studio.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">LM Studio</span></span></summary><div class="int-body">
+<p class="how"><b>Its own prompt logging:</b> <code>lms log stream --json</code></p>
+<pre>deltapack server --listen 127.0.0.1:8080 --upstream http://localhost:1234 --record-dir ~/deltapack/lm-studio
+# then point the client at http://127.0.0.1:8080/v1</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#self-hosted-inference-servers">Full setup in the guide →</a></div></details>
+<details class="int" data-name="LocalAI"><summary><span class="mono" aria-hidden="true">L</span><span class="int-text"><span class="int-name">LocalAI</span></span></summary><div class="int-body">
+<p class="how"><b>Its own prompt logging:</b> UI tracing of recent calls</p>
+<pre>deltapack server --listen 127.0.0.1:8081 --upstream http://localhost:8080 --record-dir ~/deltapack/localai
+# then point the client at http://127.0.0.1:8081/v1</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#self-hosted-inference-servers">Full setup in the guide →</a></div></details>
+<details class="int" data-name="NVIDIA NIM"><summary><img src="logos/nvidia-nim.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">NVIDIA NIM</span></span></summary><div class="int-body">
+<p class="how"><b>Its own prompt logging:</b> OTel via <code>NIM_ENABLE_OTEL</code> (1.x); content <i>(unverified)</i></p>
+<pre>deltapack server --listen 127.0.0.1:8080 --upstream http://localhost:8000 --record-dir ~/deltapack/nvidia-nim
+# then point the client at http://127.0.0.1:8080/v1</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#self-hosted-inference-servers">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Triton OpenAI frontend"><summary><img src="logos/triton-openai-frontend.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Triton OpenAI frontend</span></span></summary><div class="int-body">
+<p class="how"><b>Its own prompt logging:</b> none</p>
+<pre>deltapack server --listen 127.0.0.1:8080 --upstream http://localhost:9000 --record-dir ~/deltapack/triton-openai-frontend
+# then point the client at http://127.0.0.1:8080/v1</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#self-hosted-inference-servers">Full setup in the guide →</a></div></details>
+<details class="int" data-name="KServe"><summary><span class="mono" aria-hidden="true">K</span><span class="int-text"><span class="int-name">KServe</span></span></summary><div class="int-body">
+<p class="how"><b>Its own prompt logging:</b> none</p>
+<pre>deltapack server --listen 127.0.0.1:8080 --upstream &lt;the service URL&gt; --record-dir ~/deltapack/kserve
+# then point the client at http://127.0.0.1:8080/openai/v1</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#self-hosted-inference-servers">Full setup in the guide →</a></div></details>
+<details class="int" data-name="text-generation-webui"><summary><span class="mono" aria-hidden="true">T</span><span class="int-text"><span class="int-name">text-generation-webui</span></span></summary><div class="int-body">
+<p class="how"><b>Its own prompt logging:</b> none</p>
+<pre>deltapack server --listen 127.0.0.1:8080 --upstream http://localhost:5000 --record-dir ~/deltapack/text-generation-webui
+# then point the client at http://127.0.0.1:8080/v1</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#self-hosted-inference-servers">Full setup in the guide →</a></div></details>
+</div></div>
+<div class="int-group"><h3 class="label">Provider upstreams · 12</h3><div class="ints">
+<details class="int" data-name="Anthropic"><summary><img src="logos/anthropic.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Anthropic</span></span></summary><div class="int-body">
+<p class="how"><b>Auth header (passed through):</b> <code>x-api-key</code> or <code>Authorization: Bearer</code></p>
+<pre>deltapack server --listen 127.0.0.1:8080 --upstream https://api.anthropic.com --record-dir ~/deltapack/anthropic
+# then point the client at http://127.0.0.1:8080</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#provider-upstreams">Full setup in the guide →</a></div></details>
+<details class="int" data-name="OpenAI"><summary><img src="logos/openai.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">OpenAI</span></span></summary><div class="int-body">
+<p class="how"><b>Auth header (passed through):</b> <code>Authorization: Bearer</code></p>
+<pre>deltapack server --listen 127.0.0.1:8080 --upstream https://api.openai.com --record-dir ~/deltapack/openai
+# then point the client at http://127.0.0.1:8080/v1</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#provider-upstreams">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Azure OpenAI"><summary><img src="logos/azure-openai.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Azure OpenAI</span></span></summary><div class="int-body">
+<p class="how"><b>Auth header (passed through):</b> <code>api-key</code></p>
+<pre>deltapack server --listen 127.0.0.1:8080 --upstream https://&lt;resource&gt;.openai.azure.com --record-dir ~/deltapack/azure-openai
+# then point the client at http://127.0.0.1:8080/openai/v1/</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#provider-upstreams">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Gemini"><summary><img src="logos/gemini.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Gemini</span></span></summary><div class="int-body">
+<p class="how"><b>Auth header (passed through):</b> <code>x-goog-api-key</code></p>
+<pre>deltapack server --listen 127.0.0.1:8080 --upstream https://generativelanguage.googleapis.com --record-dir ~/deltapack/gemini
+# then point the client at http://127.0.0.1:8080</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#provider-upstreams">Full setup in the guide →</a></div></details>
+<details class="int" data-name="OpenRouter"><summary><img src="logos/openrouter.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">OpenRouter</span></span></summary><div class="int-body">
+<p class="how"><b>Auth header (passed through):</b> <code>Authorization: Bearer</code></p>
+<pre>deltapack server --listen 127.0.0.1:8080 --upstream https://openrouter.ai --record-dir ~/deltapack/openrouter
+# then point the client at http://127.0.0.1:8080/api/v1</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#provider-upstreams">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Groq"><summary><img src="logos/groq.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Groq</span></span></summary><div class="int-body">
+<p class="how"><b>Auth header (passed through):</b> <code>Authorization: Bearer</code></p>
+<pre>deltapack server --listen 127.0.0.1:8080 --upstream https://api.groq.com --record-dir ~/deltapack/groq
+# then point the client at http://127.0.0.1:8080/openai/v1</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#provider-upstreams">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Together"><summary><img src="logos/together.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Together</span></span></summary><div class="int-body">
+<p class="how"><b>Auth header (passed through):</b> <code>Authorization: Bearer</code></p>
+<pre>deltapack server --listen 127.0.0.1:8080 --upstream https://api.together.ai --record-dir ~/deltapack/together
+# then point the client at http://127.0.0.1:8080/v1</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#provider-upstreams">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Fireworks"><summary><img src="logos/fireworks.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Fireworks</span></span></summary><div class="int-body">
+<p class="how"><b>Auth header (passed through):</b> <code>Authorization: Bearer</code></p>
+<pre>deltapack server --listen 127.0.0.1:8080 --upstream https://api.fireworks.ai --record-dir ~/deltapack/fireworks
+# then point the client at http://127.0.0.1:8080/inference/v1</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#provider-upstreams">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Mistral"><summary><img src="logos/mistral.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Mistral</span></span></summary><div class="int-body">
+<p class="how"><b>Auth header (passed through):</b> <code>Authorization: Bearer</code></p>
+<pre>deltapack server --listen 127.0.0.1:8080 --upstream https://api.mistral.ai --record-dir ~/deltapack/mistral
+# then point the client at http://127.0.0.1:8080</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#provider-upstreams">Full setup in the guide →</a></div></details>
+<details class="int" data-name="DeepSeek"><summary><img src="logos/deepseek.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">DeepSeek</span></span></summary><div class="int-body">
+<p class="how"><b>Auth header (passed through):</b> <code>Authorization: Bearer</code></p>
+<pre>deltapack server --listen 127.0.0.1:8080 --upstream https://api.deepseek.com --record-dir ~/deltapack/deepseek
+# then point the client at http://127.0.0.1:8080</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#provider-upstreams">Full setup in the guide →</a></div></details>
+<details class="int" data-name="xAI"><summary><img src="logos/xai.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">xAI</span></span></summary><div class="int-body">
+<p class="how"><b>Auth header (passed through):</b> <code>Authorization: Bearer</code></p>
+<pre>deltapack server --listen 127.0.0.1:8080 --upstream https://api.x.ai --record-dir ~/deltapack/xai
+# then point the client at http://127.0.0.1:8080/v1</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#provider-upstreams">Full setup in the guide →</a></div></details>
+<details class="int" data-name="Cerebras"><summary><img src="logos/cerebras.svg" alt="" width="24" height="24" loading="lazy"><span class="int-text"><span class="int-name">Cerebras</span></span></summary><div class="int-body">
+<p class="how"><b>Auth header (passed through):</b> <code>Authorization: Bearer</code></p>
+<pre>deltapack server --listen 127.0.0.1:8080 --upstream https://api.cerebras.ai --record-dir ~/deltapack/cerebras
+# then point the client at http://127.0.0.1:8080/v1</pre>
+<a class="int-more" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md#provider-upstreams">Full setup in the guide →</a></div></details>
+</div></div>
+</div>
+<!-- /integrations -->
     <p class="fine"><a href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md">The integrations guide</a> covers each one. LiteLLM, Kong and Portkey run against deltapack in CI on every pull request.</p>
   </section>
 
@@ -492,5 +1219,13 @@ deltapack log show  ~/deltapack/*.dpk   <span class="c"># one JSON line per span
   }
   vol.addEventListener('input', draw); ratio.addEventListener('input', draw);
   draw();
+
+  // The integrations filter.
+  var find = document.getElementById('int-find');
+  find.addEventListener('input', function () {
+    var q = find.value.trim().toLowerCase();
+    document.querySelectorAll('.int').forEach(function (d) { d.hidden = q && d.dataset.name.toLowerCase().indexOf(q) < 0; });
+    document.querySelectorAll('.int-group').forEach(function (g) { g.hidden = !g.querySelector('.int:not([hidden])'); });
+  });
 })();
 </script>
