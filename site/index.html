@@ -57,6 +57,11 @@ code { font-family: var(--mono); font-size: 0.88em; }
 .hero h1 { font-size: clamp(2.3rem, 5vw, 3.7rem); }
 .hero h1 em { font-style: normal; color: var(--stored); }
 .after-hero { padding-top: clamp(40px, 6vw, 72px); }
+
+/* the agamograph (Numbers) and the interference (How it works), drawn by the first script */
+.art { position: relative; height: clamp(260px, 34vw, 420px); border: 1px solid var(--line); overflow: hidden; background: var(--paper); }
+.art canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; }
+.art + .fine { margin-top: 12px; margin-bottom: 28px; }
 .cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; }
 .btn { display: inline-flex; align-items: center; gap: 8px; font: 500 0.98rem var(--text); padding: 12px 20px; border-radius: 99px; text-decoration: none; border: 1px solid var(--ink); }
 .btn-solid { background: var(--ink); color: var(--paper); }
@@ -287,6 +292,8 @@ deltapack log show  ~/deltapack/*.dpk   <span class="c"># one JSON line per span
       <h2>105× on real agent traces, where zstd gets 9.7×</h2>
       <p class="lede">7,343 OpenTelemetry GenAI spans from 300 public SWE-agent runs, 16 traces in flight: 337 MB of JSON lines.</p>
     </div>
+    <div class="art"><canvas id="agam" aria-hidden="true"></canvas></div>
+    <p class="fine">Look across it, or scroll: from the left, the 337 MB of spans as written; from the right, the 3.2 MB deltapack keeps on disk.</p>
     <div class="disk">
       <div>
         <h3>Why a block compressor loses</h3>
@@ -355,6 +362,8 @@ deltapack log show  ~/deltapack/*.dpk   <span class="c"># one JSON line per span
       <h2>A record costs about its new bytes</h2>
       <p class="lede">Each record is a delta against one of the last records: it copies the unchanged start and end of that record and carries the edited middle as one Zstandard frame, which may reference the old middle, so content that moved is still found.</p>
     </div>
+    <div class="art"><canvas id="moire" aria-hidden="true"></canvas></div>
+    <p class="fine">Two copies of the mark, the orange one shifted by your cursor. Where they agree the field is calm: the pattern you see is only the difference, which is all a delta carries.</p>
     <div class="delta">
       <div>
         <p class="label">What your log holds</p>
@@ -1166,27 +1175,48 @@ export OTEL_EXPORTER_OTLP_HEADERS="Authorization=ApiKey &lt;key&gt;"</pre>
 
 <script>
 (function () {
-  // The hero tunnel: nested triangles of the mark, scaled by q per turn, travelling outward with
-  // time and scroll. Triangle n keeps its colour as it grows, so nothing flickers.
-  var cv = document.getElementById('tunnel'), g = cv.getContext('2d'), hero = cv.parentNode, plate = hero.querySelector('.hero-plate');
-  var INK = '#111111', PAPER = '#FFFFFF', STORED = '#E9754D', Q = 0.86;
+  // The op art: the hero tunnel, the agamograph in Numbers, the interference in How it works.
+  var INK = '#111111', PAPER = '#FFFFFF', STORED = '#E9754D';
   var still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  var W = 0, H = 0, twist = 0.04, aim = 0.04, seen = true;
-  function size() {
-    var d = Math.min(2, window.devicePixelRatio || 1);
-    W = hero.clientWidth; H = hero.clientHeight;
-    cv.width = Math.round(W * d); cv.height = Math.round(H * d);
-    g.setTransform(d, 0, 0, d, 0, 0);
-    draw(still ? 3 : performance.now() / 1000);
-  }
-  function tri(cx, cy, r, rot) {
+  function tri(g, cx, cy, r, rot) {
     for (var k = 0; k < 3; k++) {
       var a = rot - Math.PI / 2 + k * 2 * Math.PI / 3;
       g[k ? 'lineTo' : 'moveTo'](cx + r * Math.cos(a), cy + r * Math.sin(a));
     }
     g.closePath();
   }
-  function draw(t) {
+  // Sizes a canvas to its box and draws it: every frame while on screen, or under reduced motion
+  // only on resize, scroll and pointer. p.x, p.y is the pointer in the box, 0 to 1.
+  function piece(cv, draw) {
+    var g = cv.getContext('2d'), box = cv.parentNode, seen = true;
+    var p = { g: g, box: box, W: 0, H: 0, x: 0.5, y: 0.5, over: false };
+    p.paint = function () { if (p.W) draw(p, still ? 3 : performance.now() / 1000); };
+    new ResizeObserver(function () {
+      var d = Math.min(2, window.devicePixelRatio || 1);
+      p.W = box.clientWidth; p.H = box.clientHeight;
+      cv.width = Math.round(p.W * d); cv.height = Math.round(p.H * d);
+      g.setTransform(d, 0, 0, d, 0, 0); p.paint();
+    }).observe(box);
+    box.addEventListener('pointermove', function (e) {
+      var r = box.getBoundingClientRect();
+      p.x = (e.clientX - r.left) / r.width; p.y = (e.clientY - r.top) / r.height; p.over = true;
+      if (still) p.paint();
+    });
+    box.addEventListener('pointerleave', function () { p.over = false; if (still) p.paint(); });
+    if (still) window.addEventListener('scroll', p.paint, { passive: true });
+    else {
+      new IntersectionObserver(function (e) { seen = e[0].isIntersecting; }).observe(box);
+      requestAnimationFrame(function frame() { if (seen) p.paint(); requestAnimationFrame(frame); });
+    }
+    return p;
+  }
+
+  // The hero tunnel: nested triangles of the mark, scaled by Q per turn, travelling outward with
+  // time and scroll. Triangle n keeps its colour as it grows, so nothing flickers.
+  var Q = 0.86, twist = 0.04, plate = document.querySelector('.hero-plate');
+  piece(document.getElementById('tunnel'), function (p, t) {
+    var g = p.g, W = p.W, H = p.H;
+    twist += ((p.over ? 0.04 + (p.x - 0.5) * 0.3 : 0.04) - twist) * (still ? 1 : 0.05);
     // Vanishing point clear of the headline: right of it on wide screens, above it on phones.
     var wide = W >= 760, cx = W * (wide ? 0.7 : 0.5), cy = wide ? H * 0.44 : plate.offsetTop / 2;
     var maxR = Math.hypot(W, H), T = t * 0.35 + (still ? 0 : window.scrollY / 260);
@@ -1195,22 +1225,60 @@ export OTEL_EXPORTER_OTLP_HEADERS="Authorization=ApiKey &lt;key&gt;"</pre>
       var r = maxR * Math.pow(Q, n - T);
       if (r > maxR * 4.5) continue;
       if (r < 1.5) break;
-      g.beginPath(); tri(cx, cy, r, (n - T) * twist);
+      g.beginPath(); tri(g, cx, cy, r, (n - T) * twist);
       g.fillStyle = ((n % 9) + 9) % 9 === 0 || r * Q < 1.5 ? STORED : (n & 1 ? INK : PAPER);
       g.fill();
     }
+  });
+
+  // The agamograph: ridges whose left faces show the spans as written and whose right faces show
+  // them on disk. The pointer, or else the scroll, sets the angle you look from.
+  var faces = null, built = '';
+  function face(W, H, d, bg, fg, stripe, big, small) {
+    var c = document.createElement('canvas'), g = c.getContext('2d'), fs = Math.min(W * 0.2, H * 0.42);
+    c.width = Math.round(W * d); c.height = Math.round(H * d); g.scale(d, d);
+    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    g.fillStyle = stripe; for (var y = 0; y < H; y += 6) g.fillRect(0, y, W, 2);
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = fg;
+    g.font = '500 ' + fs + 'px Outfit, Arial, sans-serif'; g.fillText(big, W / 2, H * 0.44);
+    g.font = '500 ' + Math.max(14, fs * 0.13) + 'px Geist, Arial, sans-serif'; g.fillText(small, W / 2, H * 0.44 + fs * 0.62);
+    return c;
   }
-  function frame(now) {
-    if (seen) { twist += (aim - twist) * 0.05; draw(now / 1000); }
-    requestAnimationFrame(frame);
-  }
-  new ResizeObserver(size).observe(hero);
-  if (!still) {
-    new IntersectionObserver(function (e) { seen = e[0].isIntersecting; }).observe(hero);
-    hero.addEventListener('pointermove', function (e) { aim = 0.04 + (e.clientX / W - 0.5) * 0.3; });
-    hero.addEventListener('pointerleave', function () { aim = 0.04; });
-    requestAnimationFrame(frame);
-  }
+  var agam = piece(document.getElementById('agam'), function (p) {
+    var g = p.g, W = p.W, H = p.H, d = Math.min(2, window.devicePixelRatio || 1);
+    if (built !== W + 'x' + H) {
+      built = W + 'x' + H;
+      faces = [face(W, H, d, INK, PAPER, 'rgba(255,255,255,.08)', '337 MB', 'the spans as written'),
+               face(W, H, d, PAPER, STORED, 'rgba(233,117,77,.12)', '3.2 MB', 'deltapack, one record per span')];
+    }
+    var r = p.box.getBoundingClientRect(), seen = (innerHeight - r.top) / (innerHeight + r.height);
+    var a = Math.max(0, Math.min(1, p.over ? (p.x - 0.2) / 0.6 : (seen - 0.5) / 0.15)), s = Math.max(12, W / 56);
+    for (var x = 0; x < W; x += s) {
+      var wa = s * (1 - a), wb = s * a;
+      if (wa > 0.3) { g.drawImage(faces[0], x * d, 0, s * d, H * d, x, 0, wa, H); g.fillStyle = 'rgba(0,0,0,' + 0.2 * a + ')'; g.fillRect(x, 0, wa, H); }
+      if (wb > 0.3) { g.drawImage(faces[1], x * d, 0, s * d, H * d, x + wa, 0, wb, H); g.fillStyle = 'rgba(0,0,0,' + 0.12 * (1 - a) + ')'; g.fillRect(x + wa, 0, wb, H); }
+    }
+  });
+  if (document.fonts) document.fonts.ready.then(function () { built = ''; agam.paint(); });
+
+  // The interference: the mark's nested triangles in ink, and a copy in orange shifted by the
+  // pointer. Where the two agree the field is calm; the fringes are only the difference.
+  piece(document.getElementById('moire'), function (p, t) {
+    var g = p.g, W = p.W, H = p.H, cx = W / 2, cy = H * 0.56, s = Math.min(W, H) * 1.1 / 44;
+    var kmax = Math.ceil(2.2 * Math.hypot(W, H) / s);
+    var ox = p.over ? p.x - 0.5 : 0.25 * Math.sin(t * 0.4), oy = p.over ? p.y - 0.5 : 0.2 * Math.sin(t * 0.31);
+    function set(dx, dy, rot, col) {
+      g.strokeStyle = col; g.beginPath();
+      for (var k = 1; k <= kmax; k++) tri(g, cx + dx, cy + dy, k * s, rot);
+      g.stroke();
+    }
+    g.fillStyle = PAPER; g.fillRect(0, 0, W, H);
+    g.lineWidth = Math.max(2, s * 0.2); g.lineJoin = 'miter';
+    set(0, 0, 0, INK);
+    g.globalCompositeOperation = 'multiply';
+    set(ox * s * 8, oy * s * 8, ox * 0.06, STORED);
+    g.globalCompositeOperation = 'source-over';
+  });
 })();
 </script>
 <script>
