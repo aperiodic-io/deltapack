@@ -1193,7 +1193,7 @@ logs. Rows land in <code>ApiManagementGatewayLlmLog</code> (<code>RequestMessage
     twist += ((p.over ? 0.04 + (p.x - 0.5) * 0.3 : 0.04) - twist) * (still ? 1 : 0.05);
     // Vanishing point clear of the headline: right of it on wide screens, above it on phones.
     var wide = W >= 760, cx = W * (wide ? 0.7 : 0.5), cy = wide ? H * 0.44 : plate.offsetTop / 2;
-    var maxR = Math.hypot(W, H), T = t * 0.35 + (still ? 0 : window.scrollY / 260);
+    var maxR = Math.hypot(W, H), T = t * 0.175 + (still ? 0 : window.scrollY / 260);
     g.fillStyle = INK; g.fillRect(0, 0, W, H);
     for (var n = Math.floor(T) - 60; ; n++) {
       var r = maxR * Math.pow(Q, n - T);
