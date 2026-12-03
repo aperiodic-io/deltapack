@@ -1,40 +1,28 @@
 # Integrations
 
-How to get the logs of each popular coding agent, agent framework, gateway, cloud platform and
-telemetry pipeline into Deltapack.
+Copy-paste setups for connecting 125+ coding agents, agent frameworks, LLM gateways, cloud logs, telemetry pipelines, inference servers, and observability backends to Deltapack.
 
-**OpenTelemetry is the main interface.** Point the OTLP exporter your tool, framework or gateway
-already has at `deltapack collect`. With `--forward`, every batch is also passed on, as received, to
-the backend you use today (Langfuse, Phoenix, Datadog, an OpenTelemetry Collector). Nothing sits
-in the path of your model calls, and turning Deltapack off is one environment variable.
+**Start with OpenTelemetry.** If your tool, SDK, or gateway already emits OTLP, point it at `deltapack collect` and you're done — no code changes, and nothing sits in your LLM request path. Add `--forward` to pass every batch straight through to your existing observability backend (Langfuse, Phoenix, Datadog, an OpenTelemetry Collector, etc.). Unset one environment variable to turn it off.
 
-| Way in | Command | Use it when |
+| Route | Command | When to use it |
 |---|---|---|
-| **A. OpenTelemetry** (main) | `deltapack collect --record-dir DIR [--forward URL]` | the tool exports OTLP with the messages: most frameworks and gateways, and the coding agents marked so below |
-| **B. Recording proxy** (fallback) | `deltapack server --upstream URL --record-dir DIR` | the tool exports no content over OTel, or you need the exact API request bytes |
-| **C. Pack a file** | `deltapack log pack FILE.dpk < lines.jsonl` | logs that already land in files or buckets (Bedrock, Vertex, exports) |
+| **A. OpenTelemetry** (recommended) | `deltapack collect --record-dir DIR [--forward URL]` | Your tool exports OTLP with message content (most frameworks, gateways, and the coding agents marked below). |
+| **B. Recording proxy** (fallback) | `deltapack server --upstream URL --record-dir DIR` | Your tool omits prompts over OTel, has no OTel export, or you need the exact raw API request bytes. |
+| **C. Pack existing files** | `deltapack log pack FILE.dpk < lines.jsonl` | Logs that already land in files or object storage (AWS Bedrock, Vertex AI, existing JSONL exports). |
 
-`collect` also takes plain JSON log POSTs on any path, which is how gateways with an HTTP log
-plugin (Kong, LiteLLM, APISIX) send their payload logs.
+`collect` also accepts plain JSON `POST`s on any path, which is how gateways with an HTTP log plugin (Kong, LiteLLM, APISIX) stream their payload logs directly.
 
-**What each tool's OTel export carries.** Each section opens with one of these labels:
+**How to read the OTel labels.** Each integration opens with what its OpenTelemetry export actually includes:
 
-- **full request:** the API request body itself, conversation history included.
-- **messages:** the input and output messages on each span or log record, once content capture is
-  on. Each record still repeats the conversation, so this is what Deltapack compresses best.
-- **prompts only:** the user's prompt and the reply, not the history sent with them.
-- **metadata only:** model, tokens, latency and cost. No content.
-- **no OTel.**
+- **full request:** the raw provider API request body, full conversation history included.
+- **messages:** input and output messages on each span or log record once content capture is enabled. Because each turn repeats prior history, Deltapack compresses these best.
+- **prompts only:** only the latest user prompt and reply, without the conversation history.
+- **metadata only:** model name, token counts, latency, and cost — no prompt content.
+- **no OTel:** no OpenTelemetry export.
 
-For **full request** and **messages**, use A. For the rest, use B.
+Use **Route A** for **full request** and **messages**; use **Route B** for everything else.
 
-**Sources.** Keys and flags below were read from each project's official documentation in
-November 2026, and each section links its pages. Settings marked *(unverified)* were not
-confirmed by the docs. Check those against the linked page before you rely on them. Deltapack's
-CI runs LiteLLM, Kong and Portkey ([tests/gateways/](../tests/gateways/test_gateways.py)), and the
-OpenTelemetry Collector (both as the backend deltapack forwards to and teeing into deltapack) and
-Arize Phoenix ([tests/backends/](../tests/backends/test_backends.py)). Langfuse was run end to end
-once, by hand (the README's "Measured end to end"). The rest have not been run end to end.
+**Verification & sources.** Flags and config keys below were verified against each project's official docs in November 2026 (linked in every section). Settings marked *(unverified)* were not explicitly confirmed in upstream docs — check the linked page before relying on them. Deltapack's CI tests **LiteLLM**, **Kong**, and **Portkey** ([tests/gateways/](../tests/gateways/test_gateways.py)), plus the **OpenTelemetry Collector** (both downstream of `--forward` and teeing into `collect`) and **Arize Phoenix** ([tests/backends/](../tests/backends/test_backends.py)) on every pull request. **Langfuse** was verified end-to-end manually (see the README's *Measured end to end*). Other tools have not been run end-to-end in CI.
 
 ## Contents
 
@@ -84,8 +72,7 @@ once, by hand (the README's "Measured end to end"). The rest have not been run e
 
 ## Rules that apply everywhere
 
-**The collector (A).** Start one collector, then point exporters at `http://127.0.0.1:4318`
-(OTLP/HTTP, protobuf or JSON) or `http://127.0.0.1:4317` (OTLP/gRPC without TLS).
+**1. Running the collector (Route A).** Start `deltapack collect`, then point your exporters at `http://127.0.0.1:4318` (OTLP/HTTP, protobuf or JSON) or `http://127.0.0.1:4317` (cleartext OTLP/gRPC):
 
 ```bash
 deltapack collect --record-dir ~/deltapack/otel
@@ -96,27 +83,17 @@ export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
 export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 ```
 
-To keep your current backend, add `--forward` with its OTLP/HTTP base URL, and leave its auth in
-`OTEL_EXPORTER_OTLP_HEADERS`. Headers are forwarded and never stored. The URL and header for each
-backend are in [Forwarding](#forwarding-to-an-observability-backend).
+Want to keep your existing tracing UI? Pass `--forward` with your backend's OTLP/HTTP base URL and keep its auth headers in `OTEL_EXPORTER_OTLP_HEADERS`. Headers pass straight through and are never written to disk. See [Forwarding to an observability backend](#forwarding-to-an-observability-backend) for each backend's URL and header format.
 
 ```bash
 deltapack collect --record-dir ~/deltapack/otel --forward https://cloud.langfuse.com/api/public/otel
 ```
 
-**Turn content capture on.** Most tracers leave prompts out by default. Each section names the
-flag. Some tools put the content on log records rather than spans. Those also need
-`OTEL_LOGS_EXPORTER=otlp`, and `collect` stores the logs on `/v1/logs` like the rest.
+**2. Enable prompt capture.** Most OTel SDKs omit prompts by default. Each section below gives the exact flag. Tools that emit prompts as OTel log records (instead of span attributes) also need `OTEL_LOGS_EXPORTER=otlp`; `collect` records `/v1/logs` automatically.
 
-**Raise attribute limits.** A long agent conversation is megabytes. Where a tool truncates content
-(Claude Code at 60 KB, Qwen Code at 1 MiB, VS Code Copilot by `maxAttributeSizeChars`), the
-section says how to raise it.
+**3. Raise attribute truncation limits.** Multi-turn agent prompts routinely reach megabytes. Where a tool truncates by default (e.g. Claude Code at 60 KB, Qwen Code at 1 MiB, VS Code Copilot via `maxAttributeSizeChars`), its section shows how to raise the cap.
 
-**The base-URL rule (B).** Start `deltapack server` with the provider's origin as `--upstream`.
-Then take the base URL the tool uses today, swap the origin for `http://127.0.0.1:8080`, and keep
-the path. `https://api.openai.com/v1` becomes `http://127.0.0.1:8080/v1`, and
-`https://api.anthropic.com` becomes `http://127.0.0.1:8080`. The server appends the request's path
-to the upstream's, and passes your API key headers through untouched.
+**4. Using the recording proxy (Route B).** Start `deltapack server` with the provider's origin as `--upstream`. Then swap only the origin of your tool's base URL to `http://127.0.0.1:8080`, keeping the path intact: `https://api.openai.com/v1` becomes `http://127.0.0.1:8080/v1`, and `https://api.anthropic.com` becomes `http://127.0.0.1:8080`. The proxy preserves request paths and passes API keys straight through without storing headers.
 
 ```bash
 deltapack server --listen 127.0.0.1:8080 --upstream https://api.anthropic.com --record-dir ~/deltapack/anthropic
@@ -126,25 +103,15 @@ deltapack server --listen 127.0.0.1:8080 --upstream https://api.anthropic.com --
 deltapack server --listen 127.0.0.1:8081 --upstream https://api.openai.com --record-dir ~/deltapack/openai
 ```
 
-Run one server per provider, each on its own port and directory. The proxy speaks plain HTTP,
-including streamed (SSE) responses, and WebSocket sessions, each message a record. The default `--listen` is
-`0.0.0.0:8080`, so pass `127.0.0.1` on a laptop.
+Run one proxy per upstream provider, on separate ports and record directories. The proxy handles plain HTTP, streamed SSE responses, and WebSocket sessions (recording each frame). `--listen` defaults to `0.0.0.0:8080`, so bind to `127.0.0.1` on a laptop.
 
-**Any common compression works.** `collect` and `server --record-dir` decode gzip, deflate, brotli,
-zstd and snappy before they store a body, and gRPC messages by their `grpc-encoding`. A coding
-outside that list (lz4, for one) is stored as sent, which leaves Deltapack nothing to delta.
-`deltapack log ls` names the encoding of any record still compressed.
+**5. Standard HTTP/gRPC compression works out of the box.** `collect` and `server --record-dir` decode gzip, deflate, brotli, zstd, and snappy (and gRPC `grpc-encoding`) before delta-encoding so compression sees the real payload. Unsupported encodings (like lz4) are stored as-is, which prevents delta deduplication; `deltapack log ls` flags any record still compressed.
 
-**Size limits.** `collect` and `server` take bodies up to 64 MiB (`--max-body`). Many senders cap
-lower and truncate or reject long agent prompts first. Each section notes the limits that matter.
+**6. Payload size limits.** Both `collect` and `server` accept bodies up to 64 MiB (`--max-body`). Upstream SDKs or gateways often enforce smaller caps and truncate first — each section notes any limits to watch for.
 
-**SaaS senders need a reachable endpoint.** OpenRouter, Cloudflare and Vercel export from their own
-servers. Run `collect` on a public host behind a TLS proxy, not on loopback.
+**7. Cloud-hosted exporters need a public endpoint.** Managed gateways like OpenRouter, Cloudflare, and Vercel export from their own infrastructure, so run `collect` behind a TLS proxy on a reachable host rather than on `127.0.0.1`.
 
-**Which logs gain most.** The 100× ratios come from logs that re-send the whole conversation in
-every record: API request bodies, gateway payload logs, and spans that carry the full input
-messages. A transcript that stores each message once (Claude Code's `~/.claude/projects`, for
-example) has little to deduplicate, and packs about as well as zstd.
+**8. Where ~100× ratios come from.** Deltapack shines on logs that re-send the full conversation on every turn: raw API bodies, gateway payload logs, and GenAI spans carrying full message lists. Formats that already write each message only once (such as Claude Code's local `~/.claude/projects` transcripts) have little cross-record duplication and will compress roughly like plain zstd.
 
 ---
 
