@@ -43,6 +43,7 @@ async function pointAt(p, sel, fx) {
       return [[0, 0], [w, 0], [0, h], [w, h]].every(([x, y]) => g.getImageData(x, y, 1, 1).data[3] === 255);
     });
     assert.ok(painted, 'the outermost triangle covers every corner');
+    assert.ok(await light(p, '.hero canvas') < 0.25, 'the tunnel stays dim behind the headline');
     const h1 = await p.locator('.hero h1').boundingBox();
     assert.ok(h1.y + h1.height <= viewport.height, 'headline sits in the first screen');
     const a = await frame(p); await p.waitForTimeout(500); const b = await frame(p);

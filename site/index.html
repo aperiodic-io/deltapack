@@ -75,8 +75,8 @@ code { font-family: var(--mono); font-size: 0.88em; }
 .stream-foot { border-top: 1px solid var(--line); flex-wrap: wrap; font-variant-numeric: tabular-nums; }
 .stream-foot b { font-weight: 500; color: var(--stored-text); }
 .live { display: inline-flex; align-items: center; gap: 8px; color: var(--stored-text); }
-.live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--stored); animation: pulse 1.8s ease-in-out infinite; }
-@keyframes pulse { 50% { opacity: 0.25; } }
+.live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--stored); animation: pulse 3.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.55; } }
 .events { list-style: none; margin: 0; padding: 10px 0; height: calc(17.6em + 20px); overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
 .ev { display: grid; grid-template-columns: 4.2em minmax(0, 15em) minmax(0, 1fr) 5.6em 5.6em; gap: 14px; align-items: center; padding: 0 20px; line-height: 2.2em; white-space: nowrap; }
 .ev .seq { color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -88,8 +88,8 @@ code { font-family: var(--mono); font-size: 0.88em; }
 .ev .bar i { display: block; height: 100%; background: var(--resent); }
 .ev .bar i + i { background: var(--stored); min-width: 2px; }
 .cols { color: var(--muted); font-size: 0.74rem; letter-spacing: 0.06em; text-transform: uppercase; line-height: 1.6em; padding-top: 4px; }
-.ev.fresh { animation: arrive 420ms ease-out; }
-@keyframes arrive { from { transform: translateY(8px); background: var(--resent); } }
+.ev.fresh { animation: arrive 600ms ease-out; }
+@keyframes arrive { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .live::before, .ev.fresh { animation: none; } }
 
 /* sections */
@@ -1186,21 +1186,22 @@ export OTEL_EXPORTER_OTLP_HEADERS="Authorization=ApiKey &lt;key&gt;"</pre>
   }
 
   // The hero tunnel: nested triangles of the mark, scaled by Q per turn, travelling outward with
-  // time and scroll. Triangle n keeps its colour as it grows, so nothing flickers.
+  // time. Triangle n keeps its colour as it grows, so nothing flickers.
   var Q = 0.86, twist = 0.04, plate = document.querySelector('.hero-plate');
   piece(document.getElementById('tunnel'), function (p, t) {
     var g = p.g, W = p.W, H = p.H;
     twist += ((p.over ? 0.04 + (p.x - 0.5) * 0.3 : 0.04) - twist) * (still ? 1 : 0.05);
     // Vanishing point clear of the headline: right of it on wide screens, above it on phones.
     var wide = W >= 760, cx = W * (wide ? 0.7 : 0.5), cy = wide ? H * 0.44 : plate.offsetTop / 2;
-    var maxR = Math.hypot(W, H), T = t * 0.35 + (still ? 0 : window.scrollY / 260);
+    var maxR = Math.hypot(W, H), T = t * 0.12;
     g.fillStyle = INK; g.fillRect(0, 0, W, H);
     for (var n = Math.floor(T) - 60; ; n++) {
       var r = maxR * Math.pow(Q, n - T);
       if (r > maxR * 4.5) continue;
       if (r < 1.5) break;
       g.beginPath(); tri(g, cx, cy, r, (n - T) * twist);
-      g.fillStyle = ((n % 9) + 9) % 9 === 0 || r * Q < 1.5 ? STORED : (n & 1 ? INK : PAPER);
+      // Low contrast: paper and orange are washes over ink, so the tunnel recedes behind the headline.
+      g.fillStyle = ((n % 9) + 9) % 9 === 0 || r * Q < 1.5 ? 'rgba(233,117,77,.25)' : (n & 1 ? INK : 'rgba(255,255,255,.1)');
       g.fill();
     }
   });
@@ -1240,7 +1241,7 @@ export OTEL_EXPORTER_OTLP_HEADERS="Authorization=ApiKey &lt;key&gt;"</pre>
   piece(document.getElementById('moire'), function (p, t) {
     var g = p.g, W = p.W, H = p.H, cx = W / 2, cy = H * 0.56, s = Math.min(W, H) * 1.1 / 44;
     var kmax = Math.ceil(2.2 * Math.hypot(W, H) / s);
-    var ox = p.over ? p.x - 0.5 : 0.25 * Math.sin(t * 0.4), oy = p.over ? p.y - 0.5 : 0.2 * Math.sin(t * 0.31);
+    var ox = p.over ? p.x - 0.5 : 0.25 * Math.sin(t * 0.15), oy = p.over ? p.y - 0.5 : 0.2 * Math.sin(t * 0.12);
     function set(dx, dy, rot, col) {
       g.strokeStyle = col; g.beginPath();
       for (var k = 1; k <= kmax; k++) tri(g, cx + dx, cy + dy, k * s, rot);
@@ -1248,10 +1249,10 @@ export OTEL_EXPORTER_OTLP_HEADERS="Authorization=ApiKey &lt;key&gt;"</pre>
     }
     g.fillStyle = PAPER; g.fillRect(0, 0, W, H);
     g.lineWidth = Math.max(2, s * 0.2); g.lineJoin = 'miter';
-    set(0, 0, 0, INK);
-    g.globalCompositeOperation = 'multiply';
+    g.globalAlpha = 0.35; set(0, 0, 0, INK);
+    g.globalCompositeOperation = 'multiply'; g.globalAlpha = 0.5;
     set(ox * s * 8, oy * s * 8, ox * 0.06, STORED);
-    g.globalCompositeOperation = 'source-over';
+    g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
   });
 })();
 </script>
@@ -1300,7 +1301,7 @@ export OTEL_EXPORTER_OTLP_HEADERS="Authorization=ApiKey &lt;key&gt;"</pre>
   head.children[2].className = 'barh'; head.children[1].style.font = 'inherit';
   list.appendChild(head);
   for (var i = 0; i < VISIBLE; i++) append(false);
-  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) setInterval(function () { append(true); }, 1700);
+  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) setInterval(function () { append(true); }, 3000);
 
   // The calculator. Volume slider is logarithmic: 10 GB to 1 PB.
   var vol = document.getElementById('vol'), ratio = document.getElementById('ratio');
