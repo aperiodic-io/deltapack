@@ -49,6 +49,13 @@ class Integrations(unittest.TestCase):
             self.assertRegex(body, r"<pre>|<p class=\"how\">", name)
             self.assertIn("docs/integrations.md#", body, name)
 
+    def test_real_time_gateways_lead_and_batch_packing_trails(self):
+        # the integrations that compress on the request path, in real time, come first; cloud logs
+        # that can only be packed after they land in S3 or BigQuery come last
+        groups = re.findall(r'<h3 class="label">([^<]+?) · \d+</h3>', SITE)
+        self.assertEqual(groups[:3], ["LLM gateways", "Provider upstreams", "Self-hosted inference servers"])
+        self.assertEqual(groups[-1], "Cloud platform logs")
+
     def test_site_is_generated_from_the_guide(self):
         run = subprocess.run([sys.executable, os.path.join(ROOT, "scripts/site_integrations.py"), "--check"])
         self.assertEqual(run.returncode, 0, "run scripts/site_integrations.py")
