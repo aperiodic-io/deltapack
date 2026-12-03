@@ -2,8 +2,8 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Deltapack</title>
-<meta name="description" content="Deltapack is an open-source compression codec for LLM logs and traces: about 100× smaller, byte-exact, and any record reads back on its own.">
+<title>Deltapack — Keep every LLM prompt at 1% of the storage</title>
+<meta name="description" content="Open-source delta compression for LLM logs and agent traces. Store every prompt byte-exact at ~100× smaller size, with millisecond random access and zero changes to your model calls.">
 <link rel="icon" href="deltapack-mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@300..600&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
 <style>
@@ -202,7 +202,7 @@ footer { border-top: 1px solid var(--line); padding-block: 32px 48px; display: f
     <div class="nav-links">
       <a href="#use">Why</a>
       <a href="#start">Quick start</a>
-      <a href="#numbers">Numbers</a>
+      <a href="#numbers">Benchmarks</a>
       <a href="#how">How it works</a>
       <a href="#integrations">Integrations</a>
       <a href="https://github.com/aperiodic-io/deltapack">GitHub</a>
@@ -216,11 +216,11 @@ footer { border-top: 1px solid var(--line); padding-block: 32px 48px; display: f
   <canvas id="tunnel" aria-hidden="true"></canvas>
   <div class="wrap">
     <div class="hero-plate">
-      <p class="label">A compression codec for LLM logs and traces</p>
-      <h1>Keep every prompt, <em>at a hundredth of the bytes.</em></h1>
-      <p class="lede">Every LLM call is logged with its whole prompt, and every prompt is the previous prompt plus one turn. Deltapack stores each record as a delta against the earlier record it shares the most with: about 100× smaller, byte-exact, and any record reads back on its own.</p>
+      <p class="label">Open-source log &amp; trace storage for LLM agents</p>
+      <h1>Keep every prompt. <em>Pay for 1% of the bytes.</em></h1>
+      <p class="lede">Every step of an agent run re-logs the entire conversation so far. Deltapack stores each call as a byte-exact delta against the turn before it, shrinking LLM logs by ~100× while letting you pull any single request back in milliseconds.</p>
       <div class="cta">
-        <a class="btn btn-solid" href="#start">Try it in a minute</a>
+        <a class="btn btn-solid" href="#start">Try it in 60 seconds</a>
         <a class="btn btn-line" href="https://github.com/aperiodic-io/deltapack">View on GitHub</a>
       </div>
     </div>
@@ -229,42 +229,42 @@ footer { border-top: 1px solid var(--line); padding-block: 32px 48px; display: f
 
 <div class="wrap after-hero">
 
-  <div class="stream" aria-label="An example agent trace: each span re-sends the whole prompt, and deltapack stores only the turn it adds.">
+  <div class="stream" aria-label="Live simulation of a 7-step coding agent trace: each call re-sends the full prompt, and Deltapack stores only the new turn.">
     <div class="stream-head"><span>deltapack collect --record-dir ~/deltapack</span><span class="live">recording</span></div>
     <ol class="events" id="events"></ol>
-    <div class="stream-foot"><span>example trace</span><span>sent <span id="t-sent">0 KB</span> · on disk <b id="t-kept">0 KB</b> · <span id="t-ratio">1×</span></span></div>
+    <div class="stream-foot"><span>simulated 7-step coding agent</span><span>logged <span id="t-sent">0 KB</span> · on disk <b id="t-kept">0 KB</b> · <span id="t-ratio">1×</span></span></div>
   </div>
 
   <section id="use">
     <div class="sec-head">
-      <p class="label">Why</p>
-      <h2>Most of your log is copies of what it already holds</h2>
-      <p class="lede">A 200-step agent run writes its system prompt and tool schemas into your log 200 times, its first tool result 199 times. At a hundredth of the bytes you can keep every request in full, without sampling or truncating, and still pull any one out in milliseconds.</p>
+      <p class="label">The problem</p>
+      <h2>Stop paying to log the same prompt 200 times</h2>
+      <p class="lede">In a 200-step agent run, your system prompt and tool schemas hit your logs 200 times, and your first tool output hits them 199 times. Most teams end up sampling traces, truncating payloads, or deleting history early. At ~1% of the disk space, you can keep everything in full.</p>
     </div>
     <div class="lattice">
       <div class="cell">
-        <h3>Replay a failure</h3>
-        <p><code>deltapack log get</code> writes a recorded request byte for byte, as the provider received it: post it again, or step through what the agent saw.</p>
+        <h3>Reproduce production failures</h3>
+        <p>No more guessing what the model saw when an agent went off the rails. <code>deltapack log get</code> pulls the exact request bytes sent to the provider so you can replay or inspect them.</p>
       </div>
       <div class="cell">
-        <h3>Find a trace</h3>
-        <p><code>log show --trace &lt;id&gt;</code> writes each of its spans as a line of JSON, prompt and attributes decoded from OTLP.</p>
+        <h3>Pull any trace on demand</h3>
+        <p>Grab every span in a session as clean JSON lines, with prompts and attributes already decoded from OTLP, using <code>deltapack log show --trace &lt;id&gt;</code>.</p>
       </div>
       <div class="cell">
-        <h3>Build an eval set</h3>
-        <p><code>log show --since 7d</code> into <code>jq</code>, DuckDB or pandas: every prompt in full, not sampled or truncated.</p>
+        <h3>Build evals from real traffic</h3>
+        <p>Pipe <code>log show --since 7d</code> straight into <code>jq</code>, DuckDB, or pandas. Every prompt and tool result is intact: nothing sampled out, nothing cut off at a size limit.</p>
       </div>
       <div class="cell">
-        <h3>Answer an auditor</h3>
-        <p>Keep every request as long as you must with <code>--keep-days</code>, or hand each closed file to your archive with <code>--on-rotate</code>.</p>
+        <h3>Keep audit trails without the bill</h3>
+        <p>Meet multi-month or multi-year retention rules on ordinary storage. Set <code>--keep-days</code> for automatic expiry, or hook <code>--on-rotate</code> to ship closed files straight to S3 or GCS.</p>
       </div>
       <div class="cell">
-        <h3>Keep your backend</h3>
-        <p><code>--forward</code> stores each batch, then passes it on to Langfuse, Phoenix, Honeycomb or any OTLP endpoint. It can sample; you still hold every span.</p>
+        <h3>Keep your observability UI</h3>
+        <p>Run Deltapack in front of Langfuse, Phoenix, Honeycomb, or any OTLP backend with <code>--forward</code>. Let your SaaS tool sample or expire spans while you hold the complete archive locally.</p>
       </div>
       <div class="cell">
-        <h3>Know what it saves</h3>
-        <p><code>deltapack log stats</code> gives the ratio on your own traffic, file by file.</p>
+        <h3>Check your ratio before deploying</h3>
+        <p>Run <code>deltapack log estimate</code> on an existing JSONL export, or <code>log stats</code> on live recordings, to see the exact space savings on your own traffic.</p>
       </div>
     </div>
   </section>
@@ -272,35 +272,35 @@ footer { border-top: 1px solid var(--line); padding-block: 32px 48px; display: f
   <section id="start">
     <div class="sec-head">
       <p class="label">Quick start</p>
-      <h2>Point your OpenTelemetry exporter at it</h2>
-      <p class="lede">Your agent, framework or gateway most likely exports OpenTelemetry already. Run a collector, set one variable, and every span and log record is stored on your disk. Nothing sits in the path of your model calls.</p>
+      <h2>Drop it in with one environment variable</h2>
+      <p class="lede">If your agent, SDK, or gateway already emits OpenTelemetry, you don’t need to change a line of code. Start the collector, point your exporter at it, and it stays completely out of your LLM request path.</p>
     </div>
     <div class="term"><span class="label">Install</span><pre>cargo install deltapack --features proxy
 <span class="c"># or: pip install deltapack-cli · brew install deltapack · ghcr.io/aperiodic-io/deltapack</span></pre></div>
-    <div class="term"><span class="label">Run the collector</span><pre>deltapack collect --record-dir ~/deltapack   <span class="c"># OTLP/HTTP on :4318, OTLP/gRPC on :4317</span></pre></div>
-    <div class="term"><span class="label">Point the exporter at it</span><pre>export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+    <div class="term"><span class="label">Start the collector</span><pre>deltapack collect --record-dir ~/deltapack   <span class="c"># OTLP/HTTP on :4318, OTLP/gRPC on :4317</span></pre></div>
+    <div class="term"><span class="label">Point your OTel exporter at it</span><pre>export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
 export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf</pre></div>
-    <div class="term"><span class="label">Read it back</span><pre>deltapack log stats ~/deltapack/*.dpk   <span class="c"># records, their bytes, bytes on disk, ratio</span>
+    <div class="term"><span class="label">Inspect what you recorded</span><pre>deltapack log stats ~/deltapack/*.dpk   <span class="c"># records, raw bytes, bytes on disk, ratio</span>
 deltapack log show  ~/deltapack/*.dpk   <span class="c"># one JSON line per span or log record</span></pre></div>
-    <p class="fine">Takes OTLP traces, logs and metrics, as protobuf or JSON, compressed or not. Most exporters leave prompts out until asked: the <a href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md">integrations guide</a> has the flag for each tool. Also a recording proxy, a gateway log sink, a CLI for files you already have, and a library for Rust and Python.</p>
+    <p class="fine">Accepts OTLP traces, logs, and metrics over HTTP or gRPC (protobuf or JSON, compressed or raw). Many SDKs omit prompt bodies by default; the <a href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md">integrations guide</a> lists the exact flag for each tool. Prefer not to use OTel? Deltapack also ships as a recording HTTP/WebSocket proxy, a gateway log sink, a CLI for existing JSONL files, and libraries for Rust, Python, Go, and TypeScript.</p>
   </section>
 
   <section id="numbers">
     <div class="sec-head">
-      <p class="label">Numbers</p>
+      <p class="label">Benchmarks</p>
       <h2>105× on real agent traces, where zstd gets 9.7×</h2>
-      <p class="lede">7,343 OpenTelemetry GenAI spans from 300 public SWE-agent runs, 16 traces in flight: 337 MB of JSON lines.</p>
+      <p class="lede">Measured on 7,343 OpenTelemetry GenAI spans from 300 public SWE-agent runs, with 16 traces running concurrently: 337 MB of raw JSON lines.</p>
     </div>
     <div class="art"><canvas id="agam" aria-hidden="true"></canvas></div>
-    <p class="fine">Look across it, or scroll: from the left, the 337 MB of spans as written; from the right, the 3.2 MB deltapack keeps on disk.</p>
+    <p class="fine">Move across the graphic (or scroll past it) to compare the 337 MB of raw spans on the left with the 3.2 MB Deltapack writes on the right.</p>
     <div class="disk">
       <div>
-        <h3>Why a block compressor loses</h3>
-        <p>It only sees one block. With 16 agents running, the previous copy of a prompt usually sits in another block, and a late prompt is larger than a block anyway. Deltapack looks for the previous copy by record, whatever its size.</p>
+        <h3>Why zstd and column stores fall short</h3>
+        <p>Block compressors only look inside one block at a time. With 16 agents running in parallel, the previous turn of a prompt usually lands in an earlier block, and long contexts outgrow a block altogether. Deltapack matches each record directly against recent records, regardless of size.</p>
       </div>
       <div class="bars">
         <div class="bar-item">
-          <div class="bar-meta"><span>The spans as written</span><span>337 MB</span></div>
+          <div class="bar-meta"><span>Raw spans as written</span><span>337 MB</span></div>
           <div class="track"><div class="fill" style="width:100%"></div></div>
         </div>
         <div class="bar-item">
@@ -308,11 +308,11 @@ deltapack log show  ~/deltapack/*.dpk   <span class="c"># one JSON line per span
           <div class="track"><div class="fill" style="width:10.3%"></div></div>
         </div>
         <div class="bar-item">
-          <div class="bar-meta"><span>Messages deduplicated, then zstd</span><span>14.6 MB · 23×</span></div>
+          <div class="bar-meta"><span>Per-trace message dedup + zstd</span><span>14.6 MB · 23×</span></div>
           <div class="track"><div class="fill" style="width:4.3%"></div></div>
         </div>
         <div class="bar-item">
-          <div class="bar-meta"><span>deltapack, one record per span</span><span>3.2 MB · 105×</span></div>
+          <div class="bar-meta"><span>Deltapack (one record per span)</span><span>3.2 MB · 105×</span></div>
           <div class="track"><div class="fill" style="width:0.95%"></div></div>
         </div>
       </div>
@@ -321,57 +321,57 @@ deltapack log show  ~/deltapack/*.dpk   <span class="c"># one JSON line per span
     <div class="calc">
       <div>
         <div class="field">
-          <div class="field-top"><label for="vol">Spans you log each month</label><output id="vol-out" for="vol">1 TB</output></div>
+          <div class="field-top"><label for="vol">Raw span volume per month</label><output id="vol-out" for="vol">1 TB</output></div>
           <input type="range" id="vol" min="0" max="100" value="40" step="1">
         </div>
         <div class="field">
-          <div class="field-top"><label for="ratio">Compression ratio</label><output id="ratio-out" for="ratio">105×</output></div>
+          <div class="field-top"><label for="ratio">Expected compression ratio</label><output id="ratio-out" for="ratio">105×</output></div>
           <input type="range" id="ratio" min="1" max="129" value="105" step="1">
         </div>
-        <p class="fine" style="margin-top:0">105× is the benchmark’s figure, not a promise: your ratio depends on your sessions. <code>log stats</code> measures it.</p>
+        <p class="fine" style="margin-top:0">105× is our SWE-agent benchmark, not a promise. Your ratio depends on session length and concurrency; run <code>log estimate</code> or <code>log stats</code> on your own traffic to measure it.</p>
       </div>
       <div>
         <div class="bill">
-          <div class="bill-line"><span>As written</span><span id="c-raw">1 TB</span></div>
-          <div class="bill-line"><span>zstd blocks, 9.7×</span><span id="c-zstd">103 GB</span></div>
+          <div class="bill-line"><span>Raw log volume</span><span id="c-raw">1 TB</span></div>
+          <div class="bill-line"><span>With zstd blocks (9.7×)</span><span id="c-zstd">103 GB</span></div>
         </div>
         <div class="bill-total">
-          <span>On disk with deltapack</span><span class="amount" id="c-dp">9.5 GB</span>
+          <span>On disk with Deltapack</span><span class="amount" id="c-dp">9.5 GB</span>
         </div>
       </div>
     </div>
 
     <div class="scroll">
       <table class="table">
-        <thead><tr><th>Measured end to end</th><th>What arrived</th><th>Stored</th></tr></thead>
+        <thead><tr><th>End-to-end pipeline</th><th>What arrived</th><th>Stored on disk</th></tr></thead>
         <tbody>
-          <tr><td>OTel SDK → <code>collect --forward</code> → Langfuse</td><td>all 7,643 spans, in Langfuse and in the recording</td><td>3.26 MB · 104×</td></tr>
-          <tr><td>OTel SDK → <code>collect --forward</code> → OpenTelemetry Collector</td><td>all 7,343 chat spans, the same span ids at both ends</td><td>2.63 MB · 129×</td></tr>
-          <tr><td>OTel SDK over gRPC → <code>collect --forward</code> → Collector</td><td>all 7,343 chat spans</td><td>3.28 MB · 103×</td></tr>
-          <tr><td>Kong 3.9 <code>ai-proxy</code> → <code>http-log</code> → <code>collect</code></td><td>all 329 log entries, full message lists</td><td>325 KB · 52×</td></tr>
+          <tr><td>OTel SDK → <code>collect --forward</code> → Langfuse</td><td>All 7,643 spans in both Langfuse and Deltapack</td><td>3.26 MB · 104×</td></tr>
+          <tr><td>OTel SDK → <code>collect --forward</code> → OTel Collector</td><td>All 7,343 chat spans with matching span IDs</td><td>2.63 MB · 129×</td></tr>
+          <tr><td>OTel SDK (gRPC) → <code>collect --forward</code> → Collector</td><td>All 7,343 chat spans forwarded as OTLP/HTTP</td><td>3.28 MB · 103×</td></tr>
+          <tr><td>Kong 3.9 <code>ai-proxy</code> → <code>http-log</code> → <code>collect</code></td><td>All 329 log entries with full message lists</td><td>325 KB · 52×</td></tr>
         </tbody>
       </table>
     </div>
-    <p class="fine">In the Langfuse run, Langfuse itself kept 31.6 MiB in ClickHouse and 356 MB of raw events in S3 for what deltapack stored in 3.26 MB. Figures from the <a href="https://github.com/aperiodic-io/deltapack#measured-end-to-end">deltapack README</a>.</p>
+    <p class="fine">In that Langfuse run, Langfuse stored 31.6 MiB in ClickHouse (ZSTD) plus 356 MB of raw events in S3 for the same traces Deltapack kept in 3.26 MB. Full methodology in the <a href="https://github.com/aperiodic-io/deltapack#measured-end-to-end">README</a>.</p>
   </section>
 
   <section id="how">
     <div class="sec-head">
       <p class="label">How it works</p>
-      <h2>A record costs about its new bytes</h2>
-      <p class="lede">Each record is a delta against one of the last records: it copies the unchanged start and end of that record and carries the edited middle as one Zstandard frame, which may reference the old middle, so content that moved is still found.</p>
+      <h2>Every turn stores only what changed</h2>
+      <p class="lede">When a new record arrives, Deltapack compares it against recent records in a sliding window. It keeps pointers to the unchanged prefix and suffix, then compresses only the new middle with Zstandard (referencing the base so moved text is still deduplicated).</p>
     </div>
     <div class="art"><canvas id="moire" aria-hidden="true"></canvas></div>
-    <p class="fine">Two copies of the mark, the orange one shifted by your cursor. Where they agree the field is calm: the pattern you see is only the difference, which is all a delta carries.</p>
+    <p class="fine">Two copies of the Deltapack mark, with the orange layer shifted by your cursor. Where they overlap, the field stays calm; the visible pattern is only the difference, which is all a delta stores.</p>
     <div class="delta">
       <div>
-        <p class="label">What your log holds</p>
+        <p class="label">What your logs normally write</p>
         <div class="row"><span>system</span><span>tools</span><span>turn 1</span></div>
         <div class="row"><span>system</span><span>tools</span><span>turn 1</span><span>turn 2</span></div>
         <div class="row"><span>system</span><span>tools</span><span>turn 1</span><span>turn 2</span><span>turn 3</span></div>
       </div>
       <div>
-        <p class="label">What deltapack stores</p>
+        <p class="label">What Deltapack writes</p>
         <div class="row"><span class="new">system</span><span class="new">tools</span><span class="new">turn 1</span></div>
         <div class="row"><span class="plus">+</span><span class="new">turn 2</span></div>
         <div class="row"><span class="plus">+</span><span class="new">turn 3</span></div>
@@ -380,47 +380,47 @@ deltapack log show  ~/deltapack/*.dpk   <span class="c"># one JSON line per span
 
     <div class="lattice" style="margin-top:28px">
       <div class="cell">
-        <h3>Lossless</h3>
-        <p>Every record carries the SHA-256 of its body and is checked when read. A file that does not rebuild what it names is an error, never wrong bytes.</p>
+        <h3>Byte-exact, verified on read</h3>
+        <p>Every record stores a SHA-256 hash of its original body and verifies it on read. If a file is corrupted, you get an error, never silent bad data.</p>
       </div>
       <div class="cell">
-        <h3>Any record on its own</h3>
-        <p>In 64 ms on the benchmark, without unpacking the file. The chain of deltas behind a record is bounded.</p>
+        <h3>Random access in milliseconds</h3>
+        <p>Read any single record on its own (64 ms on the benchmark) without unpacking the whole file. Delta chain depth is strictly bounded.</p>
       </div>
       <div class="cell">
-        <h3>Crash-safe</h3>
-        <p>A crash loses at most the record being written. A file that ends mid-record still holds every record before it.</p>
+        <h3>Crash-safe appends</h3>
+        <p>If a process dies mid-write, you lose at most the single in-flight record. Every record written before it stays intact and readable.</p>
       </div>
       <div class="cell">
-        <h3>Never in the way</h3>
-        <p>A failed write is counted in a metric and the request goes on. Recording never takes your traffic down.</p>
+        <h3>Fail-open by design</h3>
+        <p>Recording never breaks production. If a disk fills up or a write fails, Deltapack increments a Prometheus counter and lets your traffic keep moving.</p>
       </div>
       <div class="cell">
-        <h3>No credentials stored</h3>
-        <p>Headers are never stored. <code>--key-file</code> seals every body with a key you hold; <code>--key-dir</code> gives each tenant its own.</p>
+        <h3>No leaked secrets, optional encryption</h3>
+        <p>HTTP headers and API keys are never written to disk. Seal bodies at rest with <code>--key-file</code>, or isolate tenants with <code>--key-dir</code> so deleting a tenant’s key shreds their logs everywhere.</p>
       </div>
       <div class="cell">
-        <h3>A small, public format</h3>
-        <p>A file of Zstandard frames, each behind a few varints, specified in <a href="https://github.com/aperiodic-io/deltapack/blob/main/SPEC.md">SPEC.md</a>. Tested with property tests, Kani proofs, fuzzing and mutation testing.</p>
+        <h3>Small, open file format</h3>
+        <p>No proprietary database or lock-in: just Zstandard frames behind a few varints, specified in <a href="https://github.com/aperiodic-io/deltapack/blob/main/SPEC.md">SPEC.md</a> and verified with property tests, Kani proofs, fuzzing, and mutation testing.</p>
       </div>
     </div>
 
     <div class="byoc">
       <div>
         <p class="label">DPD1 · on the wire</p>
-        <h3>The same delta shrinks the request</h3>
+        <h3>Shrink requests over the network, too</h3>
       </div>
-      <p>An agent that uploads its whole conversation on every call can send each request as a delta against the last one; the server rebuilds the exact body before the provider sees it. A 6 MiB request that adds one turn crosses the network as 141 bytes.</p>
-      <a class="btn btn-line" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/dpd1.md">Read about DPD1</a>
+      <p>Agents that re-upload multi-megabyte conversations on every turn can send each request as a delta to a Deltapack server, which rebuilds the exact payload before forwarding it to the provider. A 6 MiB request adding one turn crosses the wire in 141 bytes.</p>
+      <a class="btn btn-line" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/dpd1.md">Read the DPD1 spec</a>
     </div>
   </section>
 
   <section id="integrations">
     <div class="sec-head">
       <p class="label">Integrations</p>
-      <h2>Works with what you run</h2>
-      <p class="lede">Coding agents, agent frameworks, gateways, cloud platform logs, telemetry pipelines, inference servers and the backends you forward to. Open one for its setup.</p>
-      <input class="int-find" type="search" placeholder="Find your tool" aria-label="Find an integration" id="int-find">
+      <h2>Works with 125+ tools out of the box</h2>
+      <p class="lede">Coding agents, agent frameworks, LLM gateways, cloud logs, telemetry pipelines, local inference servers, and observability backends. Click any tool below for its copy-paste setup.</p>
+      <input class="int-find" type="search" placeholder="Search 125 tools (e.g. Claude Code, Langfuse, Kong)..." aria-label="Find an integration" id="int-find">
     </div>
     <!-- integrations: generated by scripts/site_integrations.py -->
 <div class="int-groups">
@@ -1138,7 +1138,7 @@ export OTEL_EXPORTER_OTLP_HEADERS="Authorization=ApiKey &lt;key&gt;"</pre>
 </div></div>
 </div>
 <!-- /integrations -->
-    <p class="fine"><a href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md">The integrations guide</a> covers each one. LiteLLM, Kong and Portkey run against deltapack in CI on every pull request.</p>
+    <p class="fine">Every setup is documented in <a href="https://github.com/aperiodic-io/deltapack/blob/main/docs/integrations.md">docs/integrations.md</a>. LiteLLM, Kong, and Portkey are tested against Deltapack in CI on every pull request.</p>
   </section>
 
   <footer>

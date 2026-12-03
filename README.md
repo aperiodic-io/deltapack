@@ -1,55 +1,40 @@
 # Deltapack
 
-**A compression codec for LLM logs and traces. About 100× smaller, byte-exact, and any record
-reads back on its own.**
+**Keep every LLM prompt at ~1% of the storage. Byte-exact, ~100× smaller, and any single record reads back in milliseconds.**
 
-Every LLM call is logged with its whole prompt, and every prompt is the previous prompt plus one
-turn. A 200-step agent run writes its system prompt and tool schemas into your log 200 times, its
-first tool result 199 times, its second 198 times. Most of what a gateway log, a trace store or an
-audit archive holds is copies of what it already has.
+Every step of an AI agent run re-logs the entire conversation so far. A 200-step run writes your system prompt and tool schemas 200 times, its first tool output 199 times, and its second 198 times. Most of what sits in your gateway logs, trace store, or audit archive is copies of bytes you already stored.
 
 ```
-what your log holds                                 what deltapack stores
+what your logs normally write                       what Deltapack writes
 
 span 1  [system][tools][turn 1]                     [system][tools][turn 1]
 span 2  [system][tools][turn 1][turn 2]             + [turn 2]
 span 3  [system][tools][turn 1][turn 2][turn 3]     + [turn 3]
 ```
 
-Deltapack stores each record as a delta against the earlier record it shares the most with, so a
-record costs about its new bytes. Here are 7,343 OTel GenAI spans from 300 public SWE-agent runs,
-16 traces in flight, 337 MB of JSON lines:
+Deltapack stores each record as a lossless delta against the recent record it overlaps with most, so every turn costs roughly its new bytes. On 7,343 OpenTelemetry GenAI spans from 300 public SWE-agent runs (16 traces running concurrently, 337 MB of raw JSON lines):
 
 | Stored as | Size | Ratio |
 |---|---:|---:|
 | zstd-1 in 1 MiB blocks, arrival order (how a column store compresses) | 34.6 MB | 9.7× |
-| messages deduplicated per trace, then zstd-1 blocks | 14.6 MB | 23× |
-| **Deltapack, one record per span** | **3.2 MB** | **105×** |
+| Per-trace message deduplication + zstd-1 blocks | 14.6 MB | 23× |
+| **Deltapack (one record per span)** | **3.2 MB** | **105×** |
 
-A block compressor loses here because it only sees one block. With 16 agents running, the previous
-copy of a prompt usually sits in a different block, and a late prompt is larger than a block
-anyway. Deltapack looks for the previous copy by record, whatever its size.
+Block compressors fall short here because they only see one block at a time. With 16 agents running in parallel, the previous turn of a prompt usually lands in an earlier block, and long contexts outgrow a block altogether. Deltapack matches each record directly against recent records, regardless of size.
 
-At that ratio a terabyte of spans is under 10 GB. You can afford to keep every prompt in full,
-without sampling or truncating, and still pull any single request out in milliseconds.
+At ~100× compression, a terabyte of raw spans fits in under 10 GB. You can stop sampling traces, stop truncating prompts, and still pull any single request back out in milliseconds.
 
-## What the files are for
+## What you can do with it
 
-- **Replay a failure.** For requests recorded by `deltapack server --record-dir`, `deltapack log get`
-  writes one byte for byte, as the provider received it: post it again, or step through what the
-  agent saw.
-- **Find a trace.** `deltapack log show --trace <id>` writes each of its spans as a line of JSON, its
-  prompt and attributes decoded from OTLP protobuf or JSON.
-- **Build an eval or fine-tuning set.** `deltapack log show --since 7d ~/deltapack/*.dpk` into `jq`, DuckDB or pandas:
-  every prompt in full, not sampled or truncated.
-- **Answer an auditor.** Keep every request for as long as you must (`--keep-days`), or hand each
-  closed file to your archive (`--on-rotate`), at about a hundredth of the bytes.
-- **Know what it saves.** `deltapack log stats` gives the ratio on your own traffic.
+- **Reproduce production failures.** For requests recorded by `deltapack server --record-dir`, `deltapack log get` writes the exact request bytes sent to the provider so you can replay or inspect what the model actually saw.
+- **Pull any trace on demand.** `deltapack log show --trace <id>` outputs every span in a trace as clean JSON lines, with prompts and attributes already decoded from OTLP protobuf or JSON.
+- **Build eval and fine-tuning sets from real traffic.** Pipe `deltapack log show --since 7d ~/deltapack/*.dpk` into `jq`, DuckDB, or pandas. Every prompt and tool result is intact: nothing sampled out, nothing cut off at a size limit.
+- **Keep audit trails without the storage bill.** Retain full records as long as compliance requires (`--keep-days`), or hand each closed file to S3/GCS with `--on-rotate`, at ~1% of the raw footprint.
+- **Measure savings on your own traffic.** Run `deltapack log estimate` on an existing JSONL export before deploying, or `deltapack log stats` on live recordings.
 
-## Try it in a minute
+## Try it in 60 seconds
 
-With `deltapack` and `jq` on your path, and port 4318 free, this posts three turns of one agent's trace as an OTLP exporter
-would, then reads them back:
+With `deltapack` and `jq` on your `PATH` (and port 4318 free), this posts three turns of an agent trace as an OTLP exporter would, then reads them back:
 
 ```bash
 rm -rf ./deltapack
@@ -77,64 +62,61 @@ kill %1
 {"record":2,"name":"chat","service":"demo-agent","ends":" step 1. step 2. step 3."}
 ```
 
-Each turn re-sends the whole prompt; each record after the first stores only the turn it adds.
+Each turn re-sends the full prompt; each record after the first stores only the new turn.
 
-## Quick start: point your OpenTelemetry exporter at Deltapack
+## Quick start: drop it in with one environment variable
 
-Your agent, framework or gateway most likely exports OpenTelemetry already. Run a collector, point
-the exporter at it, and every span and log record is stored on your disk.
+If your agent, framework, or gateway already emits OpenTelemetry, you don't need to change a line of code. Start the collector, point your OTLP exporter at it, and every span and log record lands on your disk.
 
 ```bash
 cargo install deltapack --features proxy
 ```
 
-Or run the image `ghcr.io/aperiodic-io/deltapack`, `pip install deltapack-cli`, or on macOS and
-Linux `brew tap aperiodic-io/deltapack https://github.com/aperiodic-io/deltapack && brew install
-deltapack` (`--HEAD` until the first release). From the next release on, each release also carries a
-binary for Linux (x86_64 and aarch64, static musl, any distribution) on its
-[release page](https://github.com/aperiodic-io/deltapack/releases). musl's allocator is slower under
-many threads: for the most throughput, build with cargo or use the image. On macOS, Homebrew or cargo
-builds it from source.
+Other ways to install:
+- **Docker:** `ghcr.io/aperiodic-io/deltapack`
+- **Python CLI:** `pip install deltapack-cli`
+- **Homebrew (macOS & Linux):** `brew tap aperiodic-io/deltapack https://github.com/aperiodic-io/deltapack && brew install deltapack` (`--HEAD` until the first release)
+- **Prebuilt Linux binaries:** static musl binaries (`x86_64` and `aarch64`) on the [releases page](https://github.com/aperiodic-io/deltapack/releases) from the next release onward. Note that musl's allocator is slower under heavy multi-thread load; for maximum throughput, build with `cargo` or run the Docker image.
+
+Start the collector:
 
 ```bash
 deltapack collect --record-dir ~/deltapack        # OTLP/HTTP on 127.0.0.1:4318, OTLP/gRPC on :4317
 ```
+
+Point your exporter at it:
 
 ```bash
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
 export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf   # or grpc, with http://127.0.0.1:4317
 ```
 
-Run your agent as usual, then look at what arrived:
+Run your agent as usual, then inspect what was recorded:
 
 ```bash
-deltapack log stats ~/deltapack/*.dpk       # per file: records, their bytes, bytes on disk, ratio
+deltapack log stats ~/deltapack/*.dpk       # per file: records, raw bytes, bytes on disk, ratio
 ```
 
 ```bash
 deltapack log show ~/deltapack/*.dpk        # one JSON line per span or log record
 ```
 
-`log ls` lists the records and `log unpack` writes them back byte for byte
-([Reading it back](#reading-it-back)).
+Use `log ls` to list individual records and `log unpack` to restore them byte for byte ([Reading it back](#reading-it-back)).
 
-It takes OTLP traces, logs and metrics, as protobuf or JSON, compressed or not (gzip, deflate,
-brotli, zstd, snappy). Nothing sits in the path of your model calls: unset the variable and
-Deltapack is out of the picture.
+`collect` accepts OTLP traces, logs, and metrics over HTTP or gRPC (protobuf or JSON, compressed with gzip, deflate, brotli, zstd, or snappy, or uncompressed). It stays completely out of your LLM call path: unset the env var and Deltapack is out of the picture.
 
-### Turn on the content
+### Turn on prompt capture
 
-Most exporters leave prompts out until you ask for them. The flags for the most common tools:
+Most OpenTelemetry SDKs omit prompt content by default until you opt in. Here are the flags for the most common tools:
 
-**Claude Code** exports the whole Messages API request, history included:
+**Claude Code** exports the full Messages API request, conversation history included:
 
 ```bash
 export CLAUDE_CODE_ENABLE_TELEMETRY=1 OTEL_LOGS_EXPORTER=otlp
 export OTEL_LOG_RAW_API_BODIES=1 CLAUDE_CODE_OTEL_CONTENT_MAX_LENGTH=67108864
 ```
 
-**Python apps** (OpenAI, Anthropic, LangChain, LlamaIndex, CrewAI, …), with the official
-OpenTelemetry GenAI instrumentations and no code changes:
+**Python apps** (OpenAI, Anthropic, LangChain, LlamaIndex, CrewAI, …) using the official OpenTelemetry GenAI instrumentations with no code changes:
 
 ```bash
 pip install opentelemetry-distro opentelemetry-exporter-otlp-proto-http opentelemetry-instrumentation-genai-openai
@@ -144,7 +126,7 @@ pip install opentelemetry-distro opentelemetry-exporter-otlp-proto-http opentele
 OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=span_only OTEL_LOGS_EXPORTER=otlp opentelemetry-instrument python app.py
 ```
 
-**Other tools.** Each line goes with the endpoint variables above:
+**Other tools** (combine each setting with the endpoint variables above):
 
 | Tool | Content flag |
 |---|---|
@@ -152,23 +134,18 @@ OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=span_only OTEL_LOGS_EXPORTER=
 | GitHub Copilot CLI | `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=SPAN_ONLY` |
 | VS Code Copilot | `github.copilot.chat.otel.enabled` and `github.copilot.chat.otel.captureContent` set to `true` |
 | Goose | `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true` |
-| OpenLLMetry (Traceloop) | content is on; set `TRACELOOP_BASE_URL=http://127.0.0.1:4318` |
-| OpenInference (Arize) | content is on |
+| OpenLLMetry (Traceloop) | content is on by default; set `TRACELOOP_BASE_URL=http://127.0.0.1:4318` |
+| OpenInference (Arize) | content is on by default |
 | Vercel AI SDK | inputs and outputs are recorded by default |
-| LiteLLM proxy | `callbacks: ["otel"]`; prompts are on |
+| LiteLLM proxy | `callbacks: ["otel"]`; prompts are on by default |
 | Microsoft Agent Framework | `ENABLE_SENSITIVE_DATA=true` |
 | Semantic Kernel (Python) | `SEMANTICKERNEL_EXPERIMENTAL_GENAI_ENABLE_OTEL_DIAGNOSTICS_SENSITIVE=true` |
 
-[docs/integrations.md](docs/integrations.md) has the full setup for each of 20 coding agents, 25 SDKs
-and agent frameworks, 15 gateways, AWS Bedrock, Azure and Vertex AI logs, 6 telemetry pipelines and
-20 backends. It also says, per tool, whether its export carries the full request, the messages,
-only the prompts, or no content at all.
+See [docs/integrations.md](docs/integrations.md) for copy-paste setups across 125+ tools: coding agents, SDKs, agent frameworks, gateways, cloud platform logs (Bedrock, Azure, Vertex AI), telemetry pipelines, inference servers, and observability backends. It also documents whether each tool's OTel export carries the full request, messages, prompts only, or no content at all.
 
-### Keep your current backend
+### Keep your existing observability backend
 
-Put Deltapack between the exporter and the backend you query. Every batch is stored, then forwarded as
-received, headers included (they are never stored). The backend can sample, truncate or expire what
-it likes, and you still hold every span.
+Put Deltapack in front of the tracing backend you already use. Every batch is stored locally first, then forwarded as received with headers intact (headers are never written to disk). Your SaaS backend can sample, truncate, or expire spans to control costs while you keep every span in full.
 
 ```bash
 deltapack collect --record-dir ~/deltapack --forward https://cloud.langfuse.com/api/public/otel
@@ -187,17 +164,12 @@ export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Basic $(echo -n "$LANGFUSE_PUBL
 | Grafana Cloud | `https://otlp-gateway-<zone>.grafana.net/otlp` | `Authorization=Basic <base64 instance:token>` |
 | An OpenTelemetry Collector | `http://<host>:4318` | as configured |
 
-More backends are in [the guide](docs/integrations.md#forwarding-to-an-observability-backend).
-`--forward` is an OTLP/HTTP endpoint. A gRPC export goes on to it as OTLP/HTTP protobuf, and the
-backend's answer comes back as the gRPC status (429 and 502–504 as `UNAVAILABLE`, which exporters
-retry). So a gRPC exporter can feed a backend that takes only OTLP/HTTP, such as Langfuse. gRPC
-arrives as HTTP/2 without TLS, as `insecure` exporters send it; put a proxy in front for TLS.
+More backends are listed in [docs/integrations.md](docs/integrations.md#forwarding-to-an-observability-backend).
+`--forward` targets an OTLP/HTTP endpoint. Incoming gRPC exports are translated to OTLP/HTTP protobuf automatically, and backend HTTP errors are mapped back to gRPC status codes (429 and 502–504 become `UNAVAILABLE`, so exporters retry cleanly). This also lets gRPC-only exporters feed HTTP-only backends like Langfuse. gRPC arrives as cleartext HTTP/2 (`insecure`), so place a TLS proxy in front if exposed off-host.
 
 ## Integrations
 
-Step-by-step setup for each tool, in [docs/integrations.md](docs/integrations.md). Hover a name
-to see what its OpenTelemetry export carries; where it carries no prompts, the guide sets up the
-recording proxy instead.
+Click any tool for its copy-paste setup in [docs/integrations.md](docs/integrations.md). Hover a name to see what its OpenTelemetry export carries; for tools that omit prompts over OTel, the guide configures the recording proxy instead.
 
 <!-- integrations:start: generated from docs/integrations.md's headings -->
 **Coding agents**
@@ -261,50 +233,40 @@ recording proxy instead.
 
 ## Deploy it
 
-- **Docker Compose:** [deploy/docker-compose.yml](deploy/docker-compose.yml) runs `deltapack collect`
-  in front of Arize Phoenix: exporters send to `localhost:4318`, Phoenix shows the traces, deltapack
-  keeps every span whole for 30 days.
-- **Kubernetes:** [deploy/k8s/deltapack.yaml](deploy/k8s/deltapack.yaml) is a StatefulSet with its
-  record directory on a persistent volume, unprivileged and with a read-only root, behind a Service
-  on 4318 and 4317, with metrics on 9464.
+- **Docker Compose:** [deploy/docker-compose.yml](deploy/docker-compose.yml) runs `deltapack collect` in front of Arize Phoenix: exporters send to `localhost:4318`, Phoenix displays the traces, and Deltapack retains every span in full for 30 days.
+- **Kubernetes:** [deploy/k8s/deltapack.yaml](deploy/k8s/deltapack.yaml) deploys an unprivileged `StatefulSet` (read-only root filesystem, persistent volume for recordings) behind a `Service` on `4318`/`4317`, with Prometheus metrics on `9464`.
 
-CI runs both on every pull request: the compose stack with spans checked in Phoenix and in the
-recording, the manifest on a kind cluster.
+CI tests both on every pull request: the Compose stack against a live Phoenix instance, and the Kubernetes manifest on a `kind` cluster.
 
 ## Other ways in
 
-OpenTelemetry covers most tools. For the rest:
+OpenTelemetry covers most stacks. If yours doesn't use OTel (or omits prompts over OTel), you have four other options:
 
-| You have | Use | What changes in your stack |
+| What you have | Use | What changes in your stack |
 |---|---|---|
 | A gateway with an HTTP log plugin (Kong, LiteLLM) | [`deltapack collect`](#as-your-gateways-log-sink) | one plugin setting |
-| A tool whose export leaves the prompts out, or no export at all | [`deltapack server --record-dir`](#as-a-recording-proxy) | the base URL |
-| Files of exported spans or request logs | [`deltapack log pack`](#on-files-you-already-have) | nothing |
-| Your own ingest path or notebook | [the Rust or Python library](#embedded-in-rust-or-python) | a few lines |
+| A tool that omits prompts over OTel, or has no OTel export | [`deltapack server --record-dir`](#as-a-recording-proxy) | the provider base URL |
+| Existing JSONL files of spans or request logs | [`deltapack log pack`](#on-files-you-already-have) | nothing |
+| A custom ingest service, script, or notebook | [the Rust, Python, Go, or TypeScript library](#embedded-in-rust-or-python) | a few lines of code |
 
-Every route writes the same DPK1 files, and [`deltapack log`](#reading-it-back) and both libraries
-read them all.
+Every route writes the same `.dpk` (DPK1) files, and [`deltapack log`](#reading-it-back) and all language libraries read them all.
 
 ### As your gateway's log sink
 
-Anything that can POST a log entry can log to `deltapack collect`. The path is yours to choose and
-is stored with each record.
+Anything that can `POST` a JSON log entry can send directly to `deltapack collect`. You choose the path, and Deltapack records it alongside each entry.
 
 ```bash
 deltapack collect --record-dir /var/log/deltapack
 ```
 
-**LiteLLM**: the `generic_api` callback, with `GENERIC_LOGGER_ENDPOINT=http://deltapack-collect:4318/litellm`.
+**LiteLLM:** enable the `generic_api` callback and set `GENERIC_LOGGER_ENDPOINT=http://deltapack-collect:4318/litellm`.
 
 ```yaml
 litellm_settings:
   callbacks: ["generic_api"]
 ```
 
-**Kong AI Gateway**: log payloads from `ai-proxy` and send each entry with `http-log`. Agent
-prompts are larger than Kong's defaults allow: raise `max_request_body_size`, and the body buffer
-with `KONG_NGINX_HTTP_CLIENT_BODY_BUFFER_SIZE=16m` (a body Kong spills to a temp file is answered
-400, "request body doesn't contain valid prompts").
+**Kong AI Gateway:** enable payload logging on `ai-proxy` and forward entries with `http-log`. Agent prompts often exceed Kong's default size limits, so raise `max_request_body_size` and set `KONG_NGINX_HTTP_CLIENT_BODY_BUFFER_SIZE=16m` (if Kong spills a body to a temp file, it returns HTTP 400 `"request body doesn't contain valid prompts"`).
 
 ```yaml
 plugins:
@@ -321,11 +283,7 @@ plugins:
 
 ### As a recording proxy
 
-For a tool whose OpenTelemetry export leaves the prompts out (Codex, Cline, Aider, OpenCode), a
-gateway that exports no logs (Portkey), or for the exact request bytes a provider received, let
-`deltapack server` record what it forwards. Each request body is on disk before it reaches the
-upstream, so the file is a record of what the model was asked. If a write fails, the error is
-logged and the request is still forwarded.
+For tools whose OTel export omits prompts (Codex CLI, Cline, Aider, OpenCode), gateways with no log export (Portkey), or cases where you want the exact bytes sent to the model provider, run `deltapack server` as a recording proxy. Each request body is flushed to disk before being forwarded upstream, so your archive is an exact record of what the model was asked. Recording is fail-open: if a disk write fails, Deltapack logs the error, increments a metric, and still forwards the request.
 
 ```bash
 deltapack server --upstream https://api.anthropic.com --record-dir /var/log/deltapack
@@ -335,43 +293,34 @@ deltapack server --upstream https://api.anthropic.com --record-dir /var/log/delt
 ANTHROPIC_BASE_URL=http://127.0.0.1:8080 claude
 ```
 
-API keys pass straight through. Headers are never written to the file.
+API keys pass straight through to the upstream. HTTP headers are never written to disk.
 
-WebSocket sessions (realtime and voice APIs) go through too: the server passes the upgrade to the
-upstream (`ws://` or `wss://`, by `--upstream`'s scheme), with the tool's headers and subprotocols,
-and stores each text or binary message as a record of its own as it passes, `WS>` towards the
-upstream and `WS<` back, after the time in its meta (`deltapack log ls` shows them in order). A
-handshake the upstream refuses is refused to the tool with the same status; one it cannot reach,
-with 502, or 504 after 30 s. A message is limited to `--max-body`. The tool is pinged every 30 s,
-and a tool silent for 75 s (no message, no pong) has its session, and the upstream's, ended.
+**WebSocket sessions** (realtime and voice APIs) are supported too: the server upgrades the connection upstream (`ws://` or `wss://` matching `--upstream`), preserving headers and subprotocols, and records each text or binary frame as its own entry (`WS>` outbound, `WS<` inbound; `deltapack log ls` lists them in order). Refused handshakes return the upstream status; unreachable upstreams return `502`, or `504` after 30 s. Individual messages are capped at `--max-body`. The server pings clients every 30 s and closes sessions silent for 75 s.
 
 ### On files you already have
 
-One JSON object per line in, a `.dpk` file out: exported spans, a gateway's JSON-lines log, an
-eval run's requests. Pack before you ship to object storage and the bucket holds about a hundredth
-of the bytes.
+Already have JSONL exports of spans, gateway logs, or eval runs? Pack them into `.dpk` before shipping to object storage and keep ~1% of the bytes:
 
 ```bash
 deltapack log pack spans.dpk --window 32 < exported-spans.jsonl
 ```
 
 ```bash
-deltapack log unpack spans.dpk | cmp - exported-spans.jsonl    # silent: every byte is back
+deltapack log unpack spans.dpk | cmp - exported-spans.jsonl    # silent: every byte matches
 ```
 
-`--window` is how many traces or conversations are interleaved in the file (default 16).
+Set `--window` to roughly the number of concurrent traces or conversations interleaved in the file (default `16`).
 
 ### Embedded in Rust or Python
 
-Rust: `deltapack::log::Writer` appends, `deltapack::log::Reader` indexes and reads.
+**Rust:** `deltapack::log::Writer` appends records; `deltapack::log::Reader` indexes and reads them back.
 
 ```rust
 let mut log = deltapack::log::Writer::new(std::io::BufWriter::new(file), 16)?; // window
 log.append(b"2026-11-20T14:15:00Z trace=ab12", body)?;                         // meta, body
 ```
 
-Python ([python/](python/README.md)): the same files, from an ingest path or a notebook. `append`
-and reads release the GIL.
+**Python** ([python/](python/README.md)): read and write `.dpk` files directly from an ingest pipeline or notebook. Both `append` and reads release the GIL.
 
 ```python
 import deltapack
@@ -382,37 +331,28 @@ with deltapack.Writer("spans.dpk", window=16) as w:
 for meta, body in deltapack.Reader("/var/log/deltapack/1763650000000-4242-000000.dpk"):
     ...
 
-import pandas as pd                                   # the spans, decoded, as `log show` writes them
+import pandas as pd                                   # decoded spans, matching `log show`
 spans = pd.DataFrame(deltapack.Reader("/var/log/deltapack/1763650000000-4242-000000.dpk").spans())
 spans.to_parquet("spans.parquet")
 ```
 
-Go ([go/](go/README.md)) reads and writes them, and an OpenTelemetry Collector exporter built on it
-records a Collector's traces and logs as `collect` does. TypeScript ([ts/](ts/README.md)) reads them in
-Node, with no dependencies.
+**Go** ([go/](go/README.md)) includes both a reader/writer and an OpenTelemetry Collector exporter that writes `.dpk` files directly from a Collector pipeline. **TypeScript** ([ts/](ts/README.md)) provides a zero-dependency Node reader.
 
-`pip install deltapack-cli` installs the `deltapack` command itself, from a wheel of its own
-(`python/cli/`).
+`pip install deltapack-cli` installs the standalone `deltapack` CLI binary via its own wheel ([python/cli/](python/cli/)).
 
 ### Reading it back
 
 ```bash
-deltapack log ls /var/log/deltapack/1763650000000-4242-000000.dpk       # index, base, bytes stored, meta
+deltapack log ls /var/log/deltapack/1763650000000-4242-000000.dpk       # index, base, stored bytes, meta
 ```
 
 ```bash
 deltapack log get /var/log/deltapack/1763650000000-4242-000000.dpk 17 > request-17.json
 ```
 
-`get` writes one record byte for byte, which for a recorded request is the exact body the provider
-received: post it again to reproduce a failure, or feed a day of them to an eval. `unpack` writes
-them all. `collect` and `server` stamp each record with its time (Unix ms), method, path, content
-type and the encoding the body is still in. `collect` adds the trace ids of each OTLP trace or log
-batch.
+`log get` restores a single record byte for byte (for proxy recordings, the exact body the provider received, ready to replay). `log unpack` restores every record. Both `collect` and `server` tag each record's metadata with its Unix timestamp (ms), HTTP method, path, content type, and any remaining encoding; `collect` also indexes the trace IDs of each OTLP trace or log batch.
 
-`show` writes records as JSON lines: one per span or log record of an OTLP export, JSON or
-protobuf, with its attributes as plain JSON; any other record whole, as `body`. Each line names its
-file, its record and the time it was received.
+`log show` outputs JSON lines: one line per span or log record for OTLP exports (protobuf or JSON) with attributes decoded to plain JSON, or the full `body` for non-OTLP records. Each line includes the source file, record index, and receive timestamp.
 
 ```bash
 deltapack log show --trace 4bf92f3577b34da6a3ce929d0e0e4736 ~/deltapack/*.dpk     # one trace, every span
@@ -427,42 +367,30 @@ duckdb -c "SELECT name, count(*) FROM read_json('spans.jsonl') GROUP BY name"   
 duckdb -c "COPY (SELECT * FROM read_json('spans.jsonl')) TO 'spans.parquet'"     # Parquet, for any warehouse
 ```
 
-`--trace` skips the batches whose meta does not list the trace. Trace ids are hex, as OTLP/JSON
-requires; the spans of an exporter that writes them in base64 are shown, but `--trace` cannot find
-them. `--since` and `--until` take Unix ms or a duration ago (`90s`, `15m`, `2h`, `7d`).
+`--trace` skips batches whose metadata doesn't contain that trace ID. Trace IDs must be hex (per OTLP/JSON); spans with base64 trace IDs still appear in unfiltered output, but `--trace` won't match them. `--since` and `--until` accept Unix milliseconds or relative durations (`90s`, `15m`, `2h`, `7d`).
 
-`--attr KEY=VALUE` keeps the spans and log records whose attribute, or resource attribute, has that
-value: a session, a model, a user (repeat it to need all of them). Numbers match by value (`1` and
-`1.0` alike); arrays and objects only as their exact JSON.
+Filter by span or resource attributes with `--attr KEY=VALUE` (repeat the flag to AND multiple conditions). Numbers match by value (`1` matches `1.0`); arrays and objects match exact JSON:
 
 ```bash
 deltapack log show --attr gen_ai.request.model=gpt-4o --attr session.id=s-42 ~/deltapack/*.dpk
 ```
 
-A tracing backend shows a span's attributes, often truncated. With `--read-listen`, the collector
-serves each trace's spans with their prompts whole, so the backend can link a span to them (a
-Grafana data link, a Langfuse or Datadog custom link): `http://deltapack:4319/v1/traces/${traceId}`.
+**Link from your tracing UI to full prompts:** when your observability backend truncates long payloads, enable `--read-listen` so the collector serves complete traces on demand (works great with Grafana data links, Langfuse, or Datadog custom links: `http://deltapack:4319/v1/traces/${traceId}`):
 
 ```bash
 deltapack collect --record-dir ~/deltapack --read-listen 127.0.0.1:4319
 curl -s http://127.0.0.1:4319/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 | jq .name
 ```
 
-Each read scans the directory's files, at most 4 at once (one more is answered 503), and an answer
-is at most `--max-body` bytes (413 past it: use `log show`). The token is one for every tenant:
-whoever holds it reads any tenant's prompts with `?tenant=` (`_none` and `_other` included), so
-give it only to what may read them all.
+Reads scan the record directory with at most 4 concurrent requests (`503` above that) and cap responses at `--max-body` (`413` above that; use `log show` for larger traces). `--read-token-file` is global across all tenants (any holder can pass `?tenant=`, including `_none` and `_other`), so issue it only to trusted readers.
 
-`stats` says what the files save: records, the bytes they stand for, the bytes on disk, and the
-ratio, per file (its name last, after a tab) and in total. A file it cannot read is named on stderr
-and skipped, and the command fails once the others are counted.
+**Check your compression ratio** with `stats` (per-file and total; unreadable files are reported on stderr and cause a non-zero exit after summarizing the rest):
 
 ```bash
 deltapack log stats ~/deltapack/*.dpk
 ```
 
-Before you run a collector, `estimate` says what your own export would save: JSON lines on stdin,
-nothing written.
+**Estimate savings before deploying** by piping existing JSONL into `estimate` (nothing is written to disk):
 
 ```bash
 deltapack log estimate --usd-per-gb 0.10 < exported-spans.jsonl
@@ -470,68 +398,41 @@ deltapack log estimate --usd-per-gb 0.10 < exported-spans.jsonl
 
 ## What you can rely on
 
-- It is lossless. Every record carries the SHA-256 of its body and is checked when read. A file
-  that does not rebuild what it names is an error, never wrong bytes.
-- Any record reads on its own, in 64 ms on the benchmark above, without unpacking the file. The
-  chain of deltas behind a record is bounded.
-- A crash loses at most the record being written. A file that ends mid-record still holds every
-  record before it, and each record is flushed before its request goes on.
-- Files are self-contained and rotate at `--rotate-bytes` (1 GiB). A restart starts a new file and
-  never appends to or replaces an old one. `--keep-bytes` and `--keep-days` delete the oldest, and
-  `--on-rotate` hands each closed file to a command of yours, such as one that moves it to object
-  storage. A directory is recorded to by one process at a time: a second one refuses to start (on a file
-  system that cannot lock a directory, such as some network ones, a warning says so instead).
-- Compressed bodies (gzip, deflate, brotli, zstd, snappy) are stored decoded, so the delta sees the content. Headers, and so credentials, are
-  never stored.
-- Recording never takes your traffic down: a failed write is counted in
-  `deltapack_record_failures_total`, and the request goes on.
-- The format is small and public ([SPEC.md §7](SPEC.md#7-dpk1-a-log-of-bodies-stored-as-deltas)):
-  a file of Zstandard frames, each behind a few varints.
+- **Byte-exact, verified on read.** Every record stores the SHA-256 hash of its original body and checks it when read. Corruption returns an error, never silent bad bytes.
+- **Millisecond random access.** Pull any single record on its own (64 ms on the SWE-agent benchmark) without unpacking the file. Delta chain depth is strictly bounded.
+- **Crash-safe appends.** A crash loses at most the single record mid-write. Everything written before it stays intact and readable, and each record is flushed before its request proceeds.
+- **Self-contained rotation and retention.** Files rotate at `--rotate-bytes` (default 1 GiB), and restarts always open a fresh file instead of mutating old ones. Use `--keep-bytes` and `--keep-days` for automatic cleanup, or `--on-rotate` to ship closed files to object storage. Only one process can record to a directory at a time (locked on startup, with a warning on filesystems that don't support directory locks).
+- **No leaked credentials.** Compressed payloads (gzip, deflate, brotli, zstd, snappy) are decoded before delta-encoding so compression sees the real content. HTTP headers — and therefore API keys — are never written to disk.
+- **Fail-open in production.** Recording never takes your traffic down: a failed disk write increments `deltapack_record_failures_total` and forwards the request anyway.
+- **Small, open file format.** No proprietary database or lock-in: just Zstandard frames behind a few varints, specified in [SPEC.md §7](SPEC.md#7-dpk1-a-log-of-bodies-stored-as-deltas).
 
 ### Measured end to end
 
-300 public SWE-agent runs, 16 traces in flight, sent by the OpenTelemetry Python SDK's OTLP
-exporter (protobuf and gzip) through `collect` into the real backends:
+300 public SWE-agent runs (16 traces in flight), sent by the OpenTelemetry Python SDK's OTLP exporter (protobuf + gzip) through `collect` into real backends:
 
 | Pipeline | What arrived | Stored |
 |---|---|---:|
-| SDK → `collect --forward` → Langfuse 3.227 | all 7,643 spans, in Langfuse and in the recording | **3.26 MB** of DPK1 for 338.6 MB of protobuf (104×). Langfuse itself kept 31.6 MiB in ClickHouse (ZSTD(3)) and 356 MB of raw events in S3 |
-| SDK → `collect --forward` → OpenTelemetry Collector 0.115 | all 7,343 chat spans, the same span ids at both ends | 2.63 MB for 338.5 MB (129×) |
+| SDK → `collect --forward` → Langfuse 3.227 | all 7,643 spans, in both Langfuse and Deltapack | **3.26 MB** of DPK1 for 338.6 MB of protobuf (104×). Langfuse itself stored 31.6 MiB in ClickHouse (ZSTD(3)) plus 356 MB of raw events in S3 |
+| SDK → `collect --forward` → OpenTelemetry Collector 0.115 | all 7,343 chat spans, matching span IDs at both ends | 2.63 MB for 338.5 MB (129×) |
 | SDK over gRPC (gzip) → `collect --forward` → OpenTelemetry Collector 0.115 (OTLP/HTTP) | all 7,343 chat spans | 3.28 MB for 338.6 MB (103×) |
-| 12 conversations, 4 at a time → Kong 3.9 `ai-proxy` → `http-log` → `collect` | all 329 log entries, each with the request's full message list | 325 KB for 16.8 MB of Kong logs (52×) |
+| 12 conversations, 4 concurrent → Kong 3.9 `ai-proxy` → `http-log` → `collect` | all 329 log entries with full message lists | 325 KB for 16.8 MB of Kong logs (52×) |
 
-CI runs Deltapack against the real images of **LiteLLM** 1.110, **Kong** 3.9 and **Portkey** 1.15
-on every pull request ([tests/gateways/](tests/gateways/test_gateways.py)).
+CI tests Deltapack against real container images of **LiteLLM** 1.110, **Kong** 3.9, and **Portkey** 1.15 on every pull request ([tests/gateways/](tests/gateways/test_gateways.py)).
 
 ### What it is not
 
-- A query engine. `log show` finds records by trace and time and writes JSON lines for `jq`,
-  DuckDB or pandas to query; it reads every record of the files it is given. Keep your tracing
-  backend for search and dashboards, and Deltapack for the full bodies behind them.
-- A general log compressor. The gain comes from records that repeat earlier records, which is what
-  LLM requests and spans do. On logs without that shape, expect what zstd gives.
-- Fast enough for everything. One record per span writes at about 12 MB/s on one core, because a
-  span is tried against several candidate bases. OTLP batches usually delta against the batch
-  before them, one encode each.
-- Encrypted. A file holds its records in the clear: protect it as you would the requests. Keep one
-  file per tenant where a tenant's records must be deletable on their own.
+- **Not a query engine.** `log show` filters by trace, time, and attributes, then streams JSON lines to `jq`, DuckDB, or pandas. Keep your observability backend for search and dashboards, and use Deltapack for the complete, un-truncated archive behind them.
+- **Not a general-purpose log compressor.** The ~100× ratios come from workloads where each record repeats earlier ones (LLM prompts, agent traces, gateway payload logs). On unrelated logs, expect roughly zstd-level compression.
+- **Not a multi-gigabyte-per-second firehose on one core.** Writing one record per span runs at ~12 MB/s per core because each span is tested against several candidate bases. OTLP batches typically delta against the previous batch in a single encode.
+- **Unencrypted by default.** Without `--key-file` or `--key-dir`, `.dpk` files store bodies in the clear — protect them like any other prompt log, and use per-tenant directories (`--tenant-header`) when individual tenants must be deletable on their own.
 
 ## How it works
 
-Each record is a delta against one of the last `window` records: it copies the unchanged start and
-end of that record and carries the edited middle as one Zstandard frame, which may reference the
-old middle, so content that moved is still found. A record with nothing to delta against is stored
-whole, as a delta against the empty body. The writer picks the base by trying the candidates, and
-restarts a chain with a whole record before reading one would mean rebuilding 4,096 records or
-1 GiB.
+When a new record arrives, Deltapack compares it against the last `window` records. It records pointers to the unchanged prefix and suffix of the best matching base, then compresses the edited middle into a single Zstandard frame referencing the old middle (so content that shifted position is still deduplicated). Records with no useful base are stored whole. To keep random-access reads fast, the writer starts a fresh base before any read chain would exceed 4,096 records or 1 GiB of reconstruction work.
 
 ## The same codec on the wire: DPD1
 
-The delta that shrinks a log also shrinks the request: an agent that uploads its whole conversation
-on every call can send each request as a delta against the last one instead, and the server
-rebuilds the exact body before the provider sees it. A 6 MiB request that adds one turn crosses the
-network as 141 bytes. `deltapack client` and `deltapack server` do it with no code changes; the Rust
-library does it in your own stack. Everything about it is in [docs/dpd1.md](docs/dpd1.md).
+The same delta that shrinks logs on disk can shrink requests over the network. Agents that re-upload multi-megabyte conversations on every turn can send each call as a delta against the previous one; `deltapack server` rebuilds the exact request body before forwarding it to the provider. A 6 MiB request adding one turn crosses the wire in 141 bytes. `deltapack client` and `deltapack server` add this with no code changes, or you can embed the Rust library directly. Full details in [docs/dpd1.md](docs/dpd1.md).
 
 ## Proxy reference
 
@@ -559,7 +460,7 @@ library does it in your own stack. Everything about it is in [docs/dpd1.md](docs
 | `--read-listen` | `DELTAPACK_READ_LISTEN` | off | Serve `GET /v1/traces/{trace id}`: the trace's spans and log records as JSON lines, prompts whole (`?since=2h`; `?tenant=` with `--tenant-header`). Off a loopback address it needs `--read-token-file`. |
 | `--read-token-file` | `DELTAPACK_READ_TOKEN_FILE` | off | A file holding the token a reader must send as `Authorization: Bearer …`. |
 
-**`deltapack collect`**: a log sink that stores what is posted to it in DPK1 ([above](#quick-start-point-your-opentelemetry-exporter-at-deltapack)).
+**`deltapack collect`**: a log sink that stores what is posted to it in DPK1 ([above](#quick-start-drop-it-in-with-one-environment-variable)).
 
 | Flag | Env | Default | |
 |---|---|---|---|
@@ -607,41 +508,19 @@ deltas on.
 
 ## FAQ
 
-**Can I redact prompts before they are stored?** Not in Deltapack: a record is the body as it was
-sent, which is what makes replay exact. Redact where the content is produced (most instrumentations
-have a content-capture switch and a hook), or keep the files where only those allowed to read the
-prompts can, as you would the requests themselves.
+**Can I redact prompts before they are stored?** Not inside Deltapack: storing the exact request bytes is what makes replay lossless. Redact upstream where the spans are emitted (most OTel instrumentations expose a capture hook), or restrict access to the `.dpk` files just as you would for raw request logs.
 
-**Can the files be encrypted?** Yes: `--key-file` seals every record's body with a key you hold
-(ChaCha20-Poly1305; [SPEC.md](SPEC.md#sealed-files-version-2)), and `--key-dir` gives each tenant
-its own, so that deleting a tenant's key deletes its records wherever they were copied. Read with
-`deltapack log --key-file KEY …` or `deltapack.Reader(path, key=…)`. Meta is not sealed.
+**Can the files be encrypted at rest?** Yes. Pass `--key-file` to seal every record's body with ChaCha20-Poly1305 ([SPEC.md](SPEC.md#sealed-files-version-2)), or `--key-dir` to give each tenant its own key so deleting a tenant's key renders their records unreadable everywhere (including backups). Read sealed files with `deltapack log --key-file KEY …` or `deltapack.Reader(path, key=…)`. Record metadata remains unencrypted for indexing.
 
-**My backend compresses already. Why this?** A column store compresses a block at a time, and the
-previous copy of a prompt is usually in another block. In the end-to-end run above, Langfuse kept
-31.6 MiB in ClickHouse (ZSTD(3)), plus 356 MB of raw events in S3, for what Deltapack stored in
-3.26 MB. Keep the backend for
-search and dashboards, and Deltapack for the full bodies.
+**My observability backend already compresses data. Why add Deltapack?** Column stores and general-purpose compressors only see one block at a time, so previous turns of a prompt usually sit in a different block. In our end-to-end benchmark above, Langfuse stored 31.6 MiB in ClickHouse (`ZSTD(3)`) plus 356 MB of raw events in S3 for the exact same traces Deltapack kept in 3.26 MB. Keep your backend for search and dashboards, and use Deltapack for the full prompt archive.
 
-**One collector for several tenants?** Yes: `--tenant-header x-tenant` records each tenant in a
-directory of its own, so its files are kept, shipped and deleted on their own. The header is taken
-as given: set it at a gateway that authenticates the tenant, not at the exporter. A record cannot be
-deleted from the middle of a file without rewriting the records that delta against it, which is why
-tenants get files of their own.
+**Can one collector serve multiple tenants?** Yes. Pass `--tenant-header x-tenant` to isolate each tenant into its own subdirectory, with independent files, retention, and `--on-rotate` hooks. Always set this header at an authenticating gateway rather than trusting the client. Because individual records cannot be deleted from the middle of a delta chain without rewriting downstream records, per-tenant directories (and optional `--key-dir`) make tenant deletion straightforward.
 
-**What if the collector is down?** Exporters retry for a while, then drop the batch: neither
-Deltapack nor the backend behind `--forward` gets it. Where the backend must keep getting data,
-export to it directly and send a second exporter, or a Collector tee
-([docs/integrations.md](docs/integrations.md#opentelemetry-collector)), to `deltapack collect`. If
-the backend is down instead, each batch is stored before it is forwarded, and the exporter's
-retries are stored again.
+**What happens if the collector goes down?** OTLP exporters retry briefly and then drop batches, meaning neither Deltapack nor the `--forward` backend receives them. If your primary backend must stay independent of Deltapack, export to it directly and send a second exporter — or an OpenTelemetry Collector tee ([docs/integrations.md](docs/integrations.md#opentelemetry-collector)) — to `deltapack collect`. If the downstream backend goes down instead, Deltapack still records each batch before forwarding (and exporter retries are recorded again).
 
 ## Status
 
-**0.1.** The wire format is version 1 and stable for 0.x. The Rust library, both proxies, `collect`
-and the Python bindings for DPK1 are complete and tested. Not built yet: Python bindings for the
-DPD1 client, bindings for TypeScript and Go, and a base store shared across server replicas (use
-sticky routing; see [Deploying](docs/dpd1.md#deploying)).
+**0.1.** The wire and file formats are version 1 and stable across 0.x. The Rust library, both proxies, `collect`, Python DPK1 bindings, Go reader/writer + OTel Collector exporter, and TypeScript reader are complete and tested. Not built yet: DPD1 client bindings outside Rust, and a shared base store across multiple `deltapack server` replicas (use sticky routing; see [Deploying](docs/dpd1.md#deploying)).
 
 ## Development
 
