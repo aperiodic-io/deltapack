@@ -1,14 +1,14 @@
 # Integrations
 
-Copy-paste setups for connecting 125+ coding agents, agent frameworks, LLM gateways, cloud logs, telemetry pipelines, inference servers, and observability backends to Deltapack.
+Copy-paste setups for connecting 125+ LLM gateways, provider APIs, inference servers, coding agents, agent frameworks, telemetry pipelines, observability backends, and cloud logs to Deltapack.
 
-**Start with OpenTelemetry.** If your tool, SDK, or gateway already emits OTLP, point it at `deltapack collect` and you're done — no code changes, and nothing sits in your LLM request path. Add `--forward` to pass every batch straight through to your existing observability backend (Langfuse, Phoenix, Datadog, an OpenTelemetry Collector, etc.). Unset one environment variable to turn it off.
+**Compress in real time, as traffic passes.** The guide puts first the integrations where Deltapack records each request as it happens: as the gateway itself (`deltapack server`, in front of a provider, gateway, or inference server), or as the live log sink of a gateway you already run (`deltapack collect`). Agents and SDKs that export OpenTelemetry stream to `collect` in real time too, with no code changes and nothing in the request path; add `--forward` to pass every batch on to your existing backend (Langfuse, Phoenix, Datadog, an OpenTelemetry Collector, etc.). Packing logs that have already landed in S3, BigQuery, or local files comes last: it is batch work, done after the fact.
 
 | Route | Command | When to use it |
 |---|---|---|
-| **A. OpenTelemetry** (recommended) | `deltapack collect --record-dir DIR [--forward URL]` | Your tool exports OTLP with message content (most frameworks, gateways, and the coding agents marked below). |
-| **B. Recording proxy** (fallback) | `deltapack server --upstream URL --record-dir DIR` | Your tool omits prompts over OTel, has no OTel export, or you need the exact raw API request bytes. |
-| **C. Pack existing files** | `deltapack log pack FILE.dpk < lines.jsonl` | Logs that already land in files or object storage (AWS Bedrock, Vertex AI, existing JSONL exports). |
+| **B. Recording gateway** (real time, in the request path) | `deltapack server --upstream URL --record-dir DIR` | You can change the base URL: record the exact raw API request bytes of any provider, gateway, inference server, or tool, including those that omit prompts over OTel. |
+| **A. OpenTelemetry and gateway log sink** (real time, out of the request path) | `deltapack collect --record-dir DIR [--forward URL]` | Your gateway streams payload logs, or your tool exports OTLP with message content (most frameworks, gateways, and the coding agents marked below). |
+| **C. Pack existing files** (batch, after the fact) | `deltapack log pack FILE.dpk < lines.jsonl` | Logs that already land in files or object storage (AWS Bedrock, Vertex AI, existing JSONL exports). Lowest priority: use it only where nothing above reaches the traffic. |
 
 `collect` also accepts plain JSON `POST`s on any path, which is how gateways with an HTTP log plugin (Kong, LiteLLM, APISIX) stream their payload logs directly.
 
@@ -28,6 +28,11 @@ Use **Route A** for **full request** and **messages**; use **Route B** for every
 
 - [At a glance](#at-a-glance)
 - [Rules that apply everywhere](#rules-that-apply-everywhere)
+- [LLM gateways](#llm-gateways): LiteLLM, Kong, Portkey, Apache APISIX, Bifrost, TensorZero,
+  agentgateway, Envoy AI Gateway, Higress, Traefik Hub, OpenRouter, Cloudflare AI Gateway,
+  Helicone, Vercel AI Gateway, MLflow AI Gateway
+- [Provider upstreams](#provider-upstreams)
+- [Self-hosted inference servers](#self-hosted-inference-servers)
 - [Coding agents](#coding-agents): Claude Code, Claude Agent SDK, Gemini CLI, Qwen Code, GitHub
   Copilot CLI, VS Code Copilot, Goose, Codex CLI, OpenHands, Kilo Code, Cline, Roo Code, OpenCode,
   Aider, Continue, SWE-agent, mini-swe-agent, Crush, Pi, Zed
@@ -40,35 +45,39 @@ Use **Route A** for **full request** and **messages**; use **Route B** for every
   OpenInference, Langfuse, LangSmith, Logfire and Pydantic AI, LangChain, LlamaIndex, OpenAI Agents
   SDK, Vercel AI SDK, Mastra, CrewAI, AutoGen, Microsoft Agent Framework, Semantic Kernel, Spring
   AI, Strands, Google ADK, smolagents, Haystack, DSPy, Agno, LangChain4j, Genkit, and provider SDKs
-- [LLM gateways](#llm-gateways): LiteLLM, Kong, Portkey, Apache APISIX, Bifrost, TensorZero,
-  agentgateway, Envoy AI Gateway, Higress, Traefik Hub, OpenRouter, Cloudflare AI Gateway,
-  Helicone, Vercel AI Gateway, MLflow AI Gateway
-- [Cloud platform logs](#cloud-platform-logs): AWS Bedrock, Azure API Management, Google Vertex AI
 - [Telemetry pipelines](#telemetry-pipelines): OpenTelemetry Collector, Grafana Alloy, Fluent Bit,
   Vector, Logstash, Filebeat
 - [Forwarding to an observability backend](#forwarding-to-an-observability-backend)
-- [Self-hosted inference servers](#self-hosted-inference-servers)
-- [Provider upstreams](#provider-upstreams)
+- [Cloud platform logs](#cloud-platform-logs) (batch only): AWS Bedrock, Azure API Management,
+  Google Vertex AI
 - [Not supported](#not-supported)
 
 ## At a glance
 
-| Tool | Over OTel | Route |
-|---|---|---|
-| Claude Code, Claude Agent SDK | full request | A |
-| Gemini CLI, Qwen Code, GitHub Copilot CLI, VS Code Copilot, Goose | messages | A |
-| OpenClaw, Hermes Agent (through NeMo Relay) | messages, once content capture is on | A |
-| NVIDIA OpenShell (agent runtime) | the agent's own spans, relayed; policy events | A for agents that export OTel, B for the rest |
-| Dify, Langflow and Flowise (through their Phoenix integration), n8n (Agents feature) | messages | A |
-| OTel GenAI, OpenLLMetry and OpenInference instrumentors; Langfuse, LangSmith, Logfire, Pydantic AI, LangChain, LlamaIndex, OpenAI Agents SDK (Python), Vercel AI SDK, Mastra, CrewAI, Microsoft Agent Framework, Semantic Kernel, Spring AI, Strands, Google ADK, smolagents, Haystack, DSPy, Agno | messages, once content capture is on | A |
-| LiteLLM, Kong, APISIX, Bifrost, Envoy AI Gateway, Traefik Hub, agentgateway, OpenRouter, Cloudflare | messages or payload logs | A |
-| Codex CLI, Open Interpreter | prompts only | B (A for prompts and replies) |
-| OpenHands, Kilo Code, Letta, TensorZero, AutoGen | content *(unverified)* | A, B if prompts are missing |
-| Cline, Open WebUI, LibreChat | metadata only | B |
-| n8n (AI Agent node), AnythingLLM, Activepieces, Rivet | no OTel with content | B |
-| Roo Code, OpenCode, Aider, Continue, SWE-agent, mini-swe-agent, Crush, Pi, Zed, nanobot, Agent Zero, OpenManus, AutoGPT, OpenAI Agents SDK (JS), LangChain4j, Genkit | no OTel with content | B |
-| Portkey (open source), Helicone, Vercel AI Gateway, MLflow AI Gateway, Higress | no payload export | B |
-| AWS Bedrock, Azure API Management, Vertex AI | provider logs | C |
+Rows are in priority order. **Gateway** rows compress traffic in real time on the request path,
+**live** rows stream in real time from the tool itself, and **batch** rows pack logs after they land.
+
+| Priority | Tool | Over OTel | Route |
+|---|---|---|---|
+| 1 gateway | Any provider API ([upstreams](#provider-upstreams)), self-hosted inference server ([servers](#self-hosted-inference-servers)) | n/a: Deltapack is the gateway | B |
+| 1 gateway | Portkey (open source), Helicone, Vercel AI Gateway, MLflow AI Gateway, Higress | no payload export | B (Deltapack behind or in front of the gateway) |
+| 1 gateway | LiteLLM, Kong, APISIX, Bifrost, Envoy AI Gateway, Traefik Hub, agentgateway, OpenRouter, Cloudflare | messages or payload logs | A (or B) |
+| 1 gateway | TensorZero | content *(unverified)* | A, B if prompts are missing |
+| 2 live | Claude Code, Claude Agent SDK | full request | A |
+| 2 live | Gemini CLI, Qwen Code, GitHub Copilot CLI, VS Code Copilot, Goose | messages | A |
+| 2 live | OpenClaw, Hermes Agent (through NeMo Relay) | messages, once content capture is on | A |
+| 2 live | NVIDIA OpenShell (agent runtime) | the agent's own spans, relayed; policy events | A for agents that export OTel, B for the rest |
+| 2 live | Dify, Langflow and Flowise (through their Phoenix integration), n8n (Agents feature) | messages | A |
+| 2 live | OTel GenAI, OpenLLMetry and OpenInference instrumentors; Langfuse, LangSmith, Logfire, Pydantic AI, LangChain, LlamaIndex, OpenAI Agents SDK (Python), Vercel AI SDK, Mastra, CrewAI, Microsoft Agent Framework, Semantic Kernel, Spring AI, Strands, Google ADK, smolagents, Haystack, DSPy, Agno | messages, once content capture is on | A |
+| 2 live | Codex CLI, Open Interpreter | prompts only | B (A for prompts and replies) |
+| 2 live | OpenHands, Kilo Code, Letta, AutoGen | content *(unverified)* | A, B if prompts are missing |
+| 2 live | Cline, Open WebUI, LibreChat | metadata only | B |
+| 2 live | n8n (AI Agent node), AnythingLLM, Activepieces, Rivet | no OTel with content | B |
+| 2 live | Roo Code, OpenCode, Aider, Continue, SWE-agent, mini-swe-agent, Crush, Pi, Zed, nanobot, Agent Zero, OpenManus, AutoGPT, OpenAI Agents SDK (JS), LangChain4j, Genkit | no OTel with content | B |
+| 3 batch | AWS Bedrock, Azure API Management, Vertex AI | provider logs | C |
+
+Many sections also give a **C** fallback (local transcripts, session exports, file exporters).
+Those are batch too: prefer the section's A or B.
 
 ## Rules that apply everywhere
 
@@ -112,6 +121,302 @@ Run one proxy per upstream provider, on separate ports and record directories. T
 **7. Cloud-hosted exporters need a public endpoint.** Managed gateways like OpenRouter, Cloudflare, and Vercel export from their own infrastructure, so run `collect` behind a TLS proxy on a reachable host rather than on `127.0.0.1`.
 
 **8. Where ~100× ratios come from.** Deltapack shines on logs that re-send the full conversation on every turn: raw API bodies, gateway payload logs, and GenAI spans carrying full message lists. Formats that already write each message only once (such as Claude Code's local `~/.claude/projects` transcripts) have little cross-record duplication and will compress roughly like plain zstd.
+
+---
+
+## LLM gateways
+
+### LiteLLM proxy
+
+**A, payload logs.** The `generic_api` callback posts each call's `StandardLoggingPayload`, messages
+and response included. `log_format: single` posts one entry per request, so any request reads back
+on its own.
+
+```yaml
+litellm_settings:
+  callbacks: ["deltapack"]
+callback_settings:
+  deltapack:
+    callback_type: generic_api
+    endpoint: http://deltapack-collect:4318/litellm
+    log_format: single        # json_array (default) | ndjson | single
+```
+
+The environment alternative is `GENERIC_LOGGER_ENDPOINT` (tested in Deltapack's CI), which posts
+the default JSON arrays. Those still delta well, because each batch shares its prompts with the
+one before.
+
+**A, traces.** Prompts are on by default, in `gen_ai.input.messages`.
+
+```yaml
+litellm_settings:
+  callbacks: ["otel"]
+```
+
+```bash
+export OTEL_EXPORTER=otlp_http OTEL_ENDPOINT=http://deltapack-collect:4318
+```
+
+**B.** Point a model's `api_base` at a recording server:
+
+```yaml
+model_list:
+  - model_name: gpt-4o
+    litellm_params: { model: openai/gpt-4o, api_base: "http://deltapack-server:8080/v1", api_key: os.environ/OPENAI_API_KEY }
+```
+
+Docs: [generic API](https://docs.litellm.ai/docs/observability/generic_api),
+[OpenTelemetry](https://docs.litellm.ai/docs/observability/opentelemetry_integration).
+
+### Kong AI Gateway
+
+**A.** Log payloads from `ai-proxy` and ship each entry with `http-log` (tested in Deltapack's CI).
+
+```yaml
+plugins:
+  - name: ai-proxy
+    config:
+      max_request_body_size: 16777216       # default 1 MiB; 0 = nginx's limit
+      logging: { log_payloads: true, log_statistics: true }
+  - name: http-log
+    config:
+      http_endpoint: http://deltapack-collect:4318/kong
+      content_type: application/json
+```
+
+- Set `KONG_NGINX_HTTP_CLIENT_BODY_BUFFER_SIZE=16m`. A body Kong spills to a temp file is answered
+  400.
+- `http-log` sends one object per request until `queue.max_batch_size` is above 1.
+- The `opentelemetry` plugin also works. It is OTLP/HTTP protobuf only, so use
+  `traces_endpoint: http://deltapack-collect:4318/v1/traces`.
+
+**B.** Set `model.options.upstream_url` to the full recording-server URL, for example
+`http://deltapack-server:8080/v1/chat/completions`.
+
+Docs: [ai-proxy](https://developer.konghq.com/plugins/ai-proxy/reference/),
+[http-log](https://developer.konghq.com/plugins/http-log/).
+
+### Portkey (open-source gateway)
+
+The open-source gateway exports no logs. Its Enterprise build's experimental OTel push is
+`EXPERIMENTAL_GEN_AI_OTEL_TRACES_ENABLED`. Record in front of it with B (tested in Deltapack's CI):
+
+```bash
+deltapack server --listen 127.0.0.1:8090 --upstream http://localhost:8787 --record-dir ~/deltapack/portkey
+```
+
+Clients then use `http://127.0.0.1:8090/v1`.
+
+Docs: [gateway](https://github.com/Portkey-AI/gateway).
+
+### Apache APISIX
+
+```json
+"plugins": {
+  "ai-proxy": { "provider": "openai", "auth": { "header": { "Authorization": "Bearer <key>" } },
+                "options": { "model": "gpt-4o" }, "logging": { "summaries": true, "payloads": true } },
+  "http-logger": { "uri": "http://deltapack-collect:4318/apisix", "concat_method": "new_line" }
+}
+```
+
+- `logging.payloads` is off by default.
+- Whether its payloads reach `http-logger` is *(unverified)*: the docs show `kafka-logger`. The
+  fallback is `include_req_body: true`, and then raise `max_req_body_bytes` from its 512 KiB default.
+- For B, set `override.endpoint` to the recording server.
+
+Docs: [ai-proxy](https://apisix.apache.org/docs/apisix/plugins/ai-proxy/),
+[http-logger](https://apisix.apache.org/docs/apisix/plugins/http-logger/).
+
+### Bifrost
+
+Content is exported by default.
+
+```json
+{ "plugins": [ { "enabled": true, "name": "otel", "config": {
+    "service_name": "bifrost", "collector_url": "http://deltapack-collect:4318",
+    "trace_type": "genai_extension", "protocol": "http" } } ] }
+```
+
+- Use `"protocol": "grpc"` with `:4317` for gRPC.
+- Whether `collector_url` needs `/v1/traces` is *(unverified)*: the docs show both forms.
+- For B, set a provider's `network_config.base_url`.
+
+Docs: [OTel](https://docs.getbifrost.ai/features/observability/otel).
+
+### TensorZero
+
+OTLP export is gRPC only, so use `:4317`.
+
+```toml
+[gateway]
+export.otlp.traces.enabled = true
+```
+
+```bash
+export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://deltapack-collect:4317
+```
+
+- Whether spans include inference inputs is *(unverified)*.
+- For B, set a provider's `api_base`.
+
+Docs: [export OpenTelemetry traces](https://github.com/tensorzero/tensorzero/tree/main/docs).
+
+### agentgateway
+
+```yaml
+frontendPolicies:
+  tracing:
+    host: deltapack-collect:4317         # gRPC by default; protocol: http is also documented
+    randomSampling: true
+    attributes:
+      llm.prompt: 'llm.prompt'           # CEL; the prompt is not in spans by default
+      llm.completion: 'llm.completion'
+```
+
+The `attributes` block combines two documented pieces *(unverified)*.
+
+Docs: [traces](https://agentgateway.dev/docs/standalone/latest/documentation/observability/traces/setup/),
+[CEL context](https://agentgateway.dev/docs/standalone/latest/reference/cel/cel-context/).
+
+### Envoy AI Gateway (Agent Router)
+
+Its OpenInference spans include full requests and responses by default. In Helm values:
+
+```yaml
+extProc:
+  extraEnvVars:
+    - name: OTEL_EXPORTER_OTLP_ENDPOINT
+      value: http://deltapack-collect:4317
+    - name: OTEL_METRICS_EXPORTER
+      value: none
+```
+
+The default protocol is not stated; the docs' examples use `:4317`.
+
+Docs: [tracing](https://theagentrouter.ai/docs/capabilities/observability/tracing).
+
+### Higress
+
+The `ai-statistics` plugin copies chosen request fields into the access log:
+
+```yaml
+attributes:
+  - key: question
+    value_source: request_body
+    value: messages.@reverse.0.content
+    apply_to_log: true
+```
+
+That is a field, not the whole body. For full requests, put a recording server behind Higress (B).
+
+Docs: [ai-statistics](https://higress.ai/en/docs/latest/plugins/ai/api-o11y/ai-statistics/).
+
+### Traefik Hub AI Gateway
+
+Set the middleware's `observability.traces.level: content` to add input and output messages,
+system instructions and tool definitions to spans. Point Traefik's OTLP tracing exporter at
+`collect`; its keys are *(unverified)*.
+
+Docs: [AI observability](https://doc.traefik.io/traefik-hub/ai-gateway/ai-observability).
+
+### OpenRouter
+
+Broadcast exports OTLP/HTTP JSON with prompts and completions, unless the destination is in Privacy
+Mode. In Settings, Observability, OpenTelemetry Collector:
+
+- **Endpoint:** `https://collect.example.com/v1/traces`, a public host in front of `collect` on
+  `:4318`.
+- **Headers:** whatever your TLS proxy expects.
+
+Or record the requests yourself (B):
+
+```bash
+deltapack server --listen 127.0.0.1:8083 --upstream https://openrouter.ai --record-dir ~/deltapack/openrouter
+```
+
+Clients then use `http://127.0.0.1:8083/api/v1`.
+
+Docs: [Broadcast to an OTel Collector](https://openrouter.ai/docs/guides/features/broadcast/otel-collector).
+
+### Cloudflare AI Gateway
+
+- **A.** The OTel export (configured in the dashboard) sends `gen_ai.prompt_json` and
+  `gen_ai.completion_json`. Point its URL at a public `collect`, with content type `protobuf` or
+  `json`.
+- **C.** Logpush encrypts `RequestBody` and `ResponseBody` with your RSA key, up to 1 MB per log.
+  Decrypt with Cloudflare's sample, then pack the JSON lines.
+
+Docs: [OTel](https://developers.cloudflare.com/ai-gateway/observability/otel-integration/),
+[Logpush](https://developers.cloudflare.com/ai-gateway/observability/logging/logpush/).
+
+### Helicone
+
+Webhooks cut bodies at 10 KB, so they don't reach `collect` whole. Record in front of it (B):
+
+```bash
+deltapack server --listen 127.0.0.1:8084 --upstream https://ai-gateway.helicone.ai --record-dir ~/deltapack/helicone
+```
+
+Docs: [webhooks](https://docs.helicone.ai/features/webhooks).
+
+### Vercel AI Gateway
+
+Its traces and logs carry metadata only; the docs say "they don't include prompt or completion
+content". Record the requests (B) with `--upstream https://ai-gateway.vercel.sh`, and use the client
+base URL `http://127.0.0.1:8085/v1`.
+
+Docs: [trace drains](https://vercel.com/docs/ai-gateway/observability-and-spend/trace-drains).
+
+### MLflow AI Gateway
+
+Usage tracking logs requests as MLflow traces. Whether payloads are included, and any export, is
+*(unverified)*. Use B.
+
+---
+
+## Provider upstreams
+
+| Provider | `--upstream` | Client base URL via Deltapack | Auth header (passed through) |
+|---|---|---|---|
+| Anthropic | `https://api.anthropic.com` | `http://127.0.0.1:8080` | `x-api-key` or `Authorization: Bearer` |
+| OpenAI | `https://api.openai.com` | `http://127.0.0.1:8080/v1` | `Authorization: Bearer` |
+| Azure OpenAI | `https://<resource>.openai.azure.com` | `http://127.0.0.1:8080/openai/v1/` | `api-key` |
+| Gemini (native) | `https://generativelanguage.googleapis.com` | `http://127.0.0.1:8080` | `x-goog-api-key` |
+| Gemini (OpenAI-compatible) | `https://generativelanguage.googleapis.com` | `http://127.0.0.1:8080/v1beta/openai/` | `Authorization: Bearer` |
+| OpenRouter | `https://openrouter.ai` | `http://127.0.0.1:8080/api/v1` | `Authorization: Bearer` |
+| Groq | `https://api.groq.com` | `http://127.0.0.1:8080/openai/v1` | `Authorization: Bearer` |
+| Together | `https://api.together.ai` | `http://127.0.0.1:8080/v1` | `Authorization: Bearer` |
+| Fireworks | `https://api.fireworks.ai` | `http://127.0.0.1:8080/inference/v1` | `Authorization: Bearer` |
+| Mistral | `https://api.mistral.ai` | `http://127.0.0.1:8080` (SDK) or `/v1` (OpenAI-style clients) | `Authorization: Bearer` |
+| DeepSeek | `https://api.deepseek.com` | `http://127.0.0.1:8080` (Anthropic format: `/anthropic`) | `Authorization: Bearer` |
+| xAI | `https://api.x.ai` | `http://127.0.0.1:8080/v1` | `Authorization: Bearer` |
+| Cerebras | `https://api.cerebras.ai` | `http://127.0.0.1:8080/v1` | `Authorization: Bearer` |
+
+AWS Bedrock is not on this list: its SigV4 signature covers the host name. Use its
+[invocation logs](#aws-bedrock).
+
+---
+
+## Self-hosted inference servers
+
+Record what is sent to a local model with B. `--upstream` is the server's origin, and the client
+keeps its usual path.
+
+| Server | `--upstream` | Client base URL via Deltapack | Its own prompt logging |
+|---|---|---|---|
+| vLLM | `http://localhost:8000` | `http://127.0.0.1:8080/v1` | `--enable-log-requests`, prompts only at debug level, truncated; OTel spans carry no prompt text |
+| SGLang | `http://localhost:30000` | `.../v1` | `--log-requests --log-requests-level 3` (full) |
+| Ollama | `http://localhost:11434` | `.../v1` | none |
+| llama.cpp `llama-server` | `http://localhost:9931` (newer default; often run with `--port 8080`) | `.../v1` | `--log-prompts-dir` (debugging) |
+| Hugging Face TGI | `http://localhost:3000` | `.../v1` | raise `--payload-limit` (2 MB default) for long prompts |
+| LM Studio | `http://localhost:1234` | `.../v1` | `lms log stream --json` |
+| LocalAI | `http://localhost:8080` (run Deltapack on another port) | `.../v1` | UI tracing of recent calls |
+| NVIDIA NIM | `http://localhost:8000` | `.../v1` | OTel via `NIM_ENABLE_OTEL` (1.x); content *(unverified)* |
+| Triton OpenAI frontend | `http://localhost:9000` | `.../v1` | none |
+| KServe | the service URL | `.../openai/v1` | none |
+| text-generation-webui | `http://localhost:5000` | `.../v1` | none |
+
+`lms log stream --json` emits JSON lines, so LM Studio's own log packs directly.
 
 ---
 
@@ -901,6 +1206,8 @@ Docs: [observability](https://docs.nvidia.com/openshell/latest/observability/ove
 [network rules](https://docs.nvidia.com/openshell/latest/how-it-works/policies/network-rules),
 [the built-in profiles](https://github.com/ai-openshell/openshell/tree/main/providers).
 
+---
+
 ## Agent workflow platforms
 
 Self-hosted platforms where agents are built from nodes or flows, and chat front-ends used as agent
@@ -1464,310 +1771,6 @@ Don't share one `ANTHROPIC_BASE_URL` between them.
 
 ---
 
-## LLM gateways
-
-### LiteLLM proxy
-
-**A, payload logs.** The `generic_api` callback posts each call's `StandardLoggingPayload`, messages
-and response included. `log_format: single` posts one entry per request, so any request reads back
-on its own.
-
-```yaml
-litellm_settings:
-  callbacks: ["deltapack"]
-callback_settings:
-  deltapack:
-    callback_type: generic_api
-    endpoint: http://deltapack-collect:4318/litellm
-    log_format: single        # json_array (default) | ndjson | single
-```
-
-The environment alternative is `GENERIC_LOGGER_ENDPOINT` (tested in Deltapack's CI), which posts
-the default JSON arrays. Those still delta well, because each batch shares its prompts with the
-one before.
-
-**A, traces.** Prompts are on by default, in `gen_ai.input.messages`.
-
-```yaml
-litellm_settings:
-  callbacks: ["otel"]
-```
-
-```bash
-export OTEL_EXPORTER=otlp_http OTEL_ENDPOINT=http://deltapack-collect:4318
-```
-
-**B.** Point a model's `api_base` at a recording server:
-
-```yaml
-model_list:
-  - model_name: gpt-4o
-    litellm_params: { model: openai/gpt-4o, api_base: "http://deltapack-server:8080/v1", api_key: os.environ/OPENAI_API_KEY }
-```
-
-Docs: [generic API](https://docs.litellm.ai/docs/observability/generic_api),
-[OpenTelemetry](https://docs.litellm.ai/docs/observability/opentelemetry_integration).
-
-### Kong AI Gateway
-
-**A.** Log payloads from `ai-proxy` and ship each entry with `http-log` (tested in Deltapack's CI).
-
-```yaml
-plugins:
-  - name: ai-proxy
-    config:
-      max_request_body_size: 16777216       # default 1 MiB; 0 = nginx's limit
-      logging: { log_payloads: true, log_statistics: true }
-  - name: http-log
-    config:
-      http_endpoint: http://deltapack-collect:4318/kong
-      content_type: application/json
-```
-
-- Set `KONG_NGINX_HTTP_CLIENT_BODY_BUFFER_SIZE=16m`. A body Kong spills to a temp file is answered
-  400.
-- `http-log` sends one object per request until `queue.max_batch_size` is above 1.
-- The `opentelemetry` plugin also works. It is OTLP/HTTP protobuf only, so use
-  `traces_endpoint: http://deltapack-collect:4318/v1/traces`.
-
-**B.** Set `model.options.upstream_url` to the full recording-server URL, for example
-`http://deltapack-server:8080/v1/chat/completions`.
-
-Docs: [ai-proxy](https://developer.konghq.com/plugins/ai-proxy/reference/),
-[http-log](https://developer.konghq.com/plugins/http-log/).
-
-### Portkey (open-source gateway)
-
-The open-source gateway exports no logs. Its Enterprise build's experimental OTel push is
-`EXPERIMENTAL_GEN_AI_OTEL_TRACES_ENABLED`. Record in front of it with B (tested in Deltapack's CI):
-
-```bash
-deltapack server --listen 127.0.0.1:8090 --upstream http://localhost:8787 --record-dir ~/deltapack/portkey
-```
-
-Clients then use `http://127.0.0.1:8090/v1`.
-
-Docs: [gateway](https://github.com/Portkey-AI/gateway).
-
-### Apache APISIX
-
-```json
-"plugins": {
-  "ai-proxy": { "provider": "openai", "auth": { "header": { "Authorization": "Bearer <key>" } },
-                "options": { "model": "gpt-4o" }, "logging": { "summaries": true, "payloads": true } },
-  "http-logger": { "uri": "http://deltapack-collect:4318/apisix", "concat_method": "new_line" }
-}
-```
-
-- `logging.payloads` is off by default.
-- Whether its payloads reach `http-logger` is *(unverified)*: the docs show `kafka-logger`. The
-  fallback is `include_req_body: true`, and then raise `max_req_body_bytes` from its 512 KiB default.
-- For B, set `override.endpoint` to the recording server.
-
-Docs: [ai-proxy](https://apisix.apache.org/docs/apisix/plugins/ai-proxy/),
-[http-logger](https://apisix.apache.org/docs/apisix/plugins/http-logger/).
-
-### Bifrost
-
-Content is exported by default.
-
-```json
-{ "plugins": [ { "enabled": true, "name": "otel", "config": {
-    "service_name": "bifrost", "collector_url": "http://deltapack-collect:4318",
-    "trace_type": "genai_extension", "protocol": "http" } } ] }
-```
-
-- Use `"protocol": "grpc"` with `:4317` for gRPC.
-- Whether `collector_url` needs `/v1/traces` is *(unverified)*: the docs show both forms.
-- For B, set a provider's `network_config.base_url`.
-
-Docs: [OTel](https://docs.getbifrost.ai/features/observability/otel).
-
-### TensorZero
-
-OTLP export is gRPC only, so use `:4317`.
-
-```toml
-[gateway]
-export.otlp.traces.enabled = true
-```
-
-```bash
-export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://deltapack-collect:4317
-```
-
-- Whether spans include inference inputs is *(unverified)*.
-- For B, set a provider's `api_base`.
-
-Docs: [export OpenTelemetry traces](https://github.com/tensorzero/tensorzero/tree/main/docs).
-
-### agentgateway
-
-```yaml
-frontendPolicies:
-  tracing:
-    host: deltapack-collect:4317         # gRPC by default; protocol: http is also documented
-    randomSampling: true
-    attributes:
-      llm.prompt: 'llm.prompt'           # CEL; the prompt is not in spans by default
-      llm.completion: 'llm.completion'
-```
-
-The `attributes` block combines two documented pieces *(unverified)*.
-
-Docs: [traces](https://agentgateway.dev/docs/standalone/latest/documentation/observability/traces/setup/),
-[CEL context](https://agentgateway.dev/docs/standalone/latest/reference/cel/cel-context/).
-
-### Envoy AI Gateway (Agent Router)
-
-Its OpenInference spans include full requests and responses by default. In Helm values:
-
-```yaml
-extProc:
-  extraEnvVars:
-    - name: OTEL_EXPORTER_OTLP_ENDPOINT
-      value: http://deltapack-collect:4317
-    - name: OTEL_METRICS_EXPORTER
-      value: none
-```
-
-The default protocol is not stated; the docs' examples use `:4317`.
-
-Docs: [tracing](https://theagentrouter.ai/docs/capabilities/observability/tracing).
-
-### Higress
-
-The `ai-statistics` plugin copies chosen request fields into the access log:
-
-```yaml
-attributes:
-  - key: question
-    value_source: request_body
-    value: messages.@reverse.0.content
-    apply_to_log: true
-```
-
-That is a field, not the whole body. For full requests, put a recording server behind Higress (B).
-
-Docs: [ai-statistics](https://higress.ai/en/docs/latest/plugins/ai/api-o11y/ai-statistics/).
-
-### Traefik Hub AI Gateway
-
-Set the middleware's `observability.traces.level: content` to add input and output messages,
-system instructions and tool definitions to spans. Point Traefik's OTLP tracing exporter at
-`collect`; its keys are *(unverified)*.
-
-Docs: [AI observability](https://doc.traefik.io/traefik-hub/ai-gateway/ai-observability).
-
-### OpenRouter
-
-Broadcast exports OTLP/HTTP JSON with prompts and completions, unless the destination is in Privacy
-Mode. In Settings, Observability, OpenTelemetry Collector:
-
-- **Endpoint:** `https://collect.example.com/v1/traces`, a public host in front of `collect` on
-  `:4318`.
-- **Headers:** whatever your TLS proxy expects.
-
-Or record the requests yourself (B):
-
-```bash
-deltapack server --listen 127.0.0.1:8083 --upstream https://openrouter.ai --record-dir ~/deltapack/openrouter
-```
-
-Clients then use `http://127.0.0.1:8083/api/v1`.
-
-Docs: [Broadcast to an OTel Collector](https://openrouter.ai/docs/guides/features/broadcast/otel-collector).
-
-### Cloudflare AI Gateway
-
-- **A.** The OTel export (configured in the dashboard) sends `gen_ai.prompt_json` and
-  `gen_ai.completion_json`. Point its URL at a public `collect`, with content type `protobuf` or
-  `json`.
-- **C.** Logpush encrypts `RequestBody` and `ResponseBody` with your RSA key, up to 1 MB per log.
-  Decrypt with Cloudflare's sample, then pack the JSON lines.
-
-Docs: [OTel](https://developers.cloudflare.com/ai-gateway/observability/otel-integration/),
-[Logpush](https://developers.cloudflare.com/ai-gateway/observability/logging/logpush/).
-
-### Helicone
-
-Webhooks cut bodies at 10 KB, so they don't reach `collect` whole. Record in front of it (B):
-
-```bash
-deltapack server --listen 127.0.0.1:8084 --upstream https://ai-gateway.helicone.ai --record-dir ~/deltapack/helicone
-```
-
-Docs: [webhooks](https://docs.helicone.ai/features/webhooks).
-
-### Vercel AI Gateway
-
-Its traces and logs carry metadata only; the docs say "they don't include prompt or completion
-content". Record the requests (B) with `--upstream https://ai-gateway.vercel.sh`, and use the client
-base URL `http://127.0.0.1:8085/v1`.
-
-Docs: [trace drains](https://vercel.com/docs/ai-gateway/observability-and-spend/trace-drains).
-
-### MLflow AI Gateway
-
-Usage tracking logs requests as MLflow traces. Whether payloads are included, and any export, is
-*(unverified)*. Use B.
-
----
-
-## Cloud platform logs
-
-### AWS Bedrock
-
-Model invocation logging writes gzipped JSON to S3. `input.inputBodyJson` holds the full request
-inline, up to 100 KB. Larger bodies go to separate S3 objects that the record points to, and must be
-joined in.
-
-```bash
-aws bedrock put-model-invocation-logging-configuration --logging-config '{
-  "s3Config": {"bucketName": "my-bucket", "keyPrefix": "bedrock"}, "textDataDeliveryEnabled": true }'
-```
-
-```bash
-aws s3 cp --recursive s3://my-bucket/bedrock/AWSLogs/ ./bedrock-logs/
-```
-
-```bash
-find bedrock-logs -name '*.json.gz' | sort | xargs zcat | jq -c . | deltapack log pack bedrock.dpk --window 32
-```
-
-`jq -c .` normalises to one record per line, whatever the files' layout. Bedrock requests are
-SigV4-signed over the host name, so a base-URL proxy (B) would need the client to sign for Bedrock's
-host. Use the logs.
-
-Docs: [model invocation logging](https://docs.aws.amazon.com/bedrock/latest/userguide/model-invocation-logging.html).
-
-### Azure API Management (Azure OpenAI)
-
-Enable "Log LLM messages", with prompts and completions, under the API's Azure Monitor diagnostic
-logs. Rows land in `ApiManagementGatewayLlmLog` (`RequestMessages`, `ResponseMessages`), split into
-32 KB chunks, with a 2 MB cap per request. Export the table as JSON lines, joining chunks on
-`CorrelationId`, then pack it (C).
-
-For Azure OpenAI directly, use B with `--upstream https://<resource>.openai.azure.com` and client base
-URL `http://127.0.0.1:8080/openai/v1/`. The `api-key` header passes through.
-
-Docs: [LLM logs](https://learn.microsoft.com/en-us/azure/api-management/api-management-howto-llm-logs).
-
-### Google Vertex AI
-
-Request-response logging (`setPublisherModelConfig` with `loggingConfig`) writes `full_request` and
-`full_response` to BigQuery. Pairs over 10 MB are not recorded.
-
-```bash
-bq query --format=json --max_rows=1000000 --nouse_legacy_sql 'SELECT * FROM `proj.ds.request_response_logging`' | jq -c '.[]' | deltapack log pack vertex.dpk
-```
-
-For large tables, export to GCS as newline-delimited JSON instead, then pack the files.
-
-Docs: [request-response logging](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/multimodal/request-response-logging).
-
----
-
 ## Telemetry pipelines
 
 If spans already flow through a pipeline, add Deltapack as one more exporter. Nothing else in the
@@ -1900,47 +1903,63 @@ Watch for these:
 
 ---
 
-## Self-hosted inference servers
+## Cloud platform logs
 
-Record what is sent to a local model with B. `--upstream` is the server's origin, and the client
-keeps its usual path.
+These providers write logs to S3, BigQuery, or Log Analytics, and Deltapack packs them afterwards
+(C): batch work, not real-time compression. Where you can, record the traffic instead, with B for
+Azure OpenAI or A from the calling agent or SDK.
 
-| Server | `--upstream` | Client base URL via Deltapack | Its own prompt logging |
-|---|---|---|---|
-| vLLM | `http://localhost:8000` | `http://127.0.0.1:8080/v1` | `--enable-log-requests`, prompts only at debug level, truncated; OTel spans carry no prompt text |
-| SGLang | `http://localhost:30000` | `.../v1` | `--log-requests --log-requests-level 3` (full) |
-| Ollama | `http://localhost:11434` | `.../v1` | none |
-| llama.cpp `llama-server` | `http://localhost:9931` (newer default; often run with `--port 8080`) | `.../v1` | `--log-prompts-dir` (debugging) |
-| Hugging Face TGI | `http://localhost:3000` | `.../v1` | raise `--payload-limit` (2 MB default) for long prompts |
-| LM Studio | `http://localhost:1234` | `.../v1` | `lms log stream --json` |
-| LocalAI | `http://localhost:8080` (run Deltapack on another port) | `.../v1` | UI tracing of recent calls |
-| NVIDIA NIM | `http://localhost:8000` | `.../v1` | OTel via `NIM_ENABLE_OTEL` (1.x); content *(unverified)* |
-| Triton OpenAI frontend | `http://localhost:9000` | `.../v1` | none |
-| KServe | the service URL | `.../openai/v1` | none |
-| text-generation-webui | `http://localhost:5000` | `.../v1` | none |
+### AWS Bedrock
 
-`lms log stream --json` emits JSON lines, so LM Studio's own log packs directly.
+Model invocation logging writes gzipped JSON to S3. `input.inputBodyJson` holds the full request
+inline, up to 100 KB. Larger bodies go to separate S3 objects that the record points to, and must be
+joined in.
 
-## Provider upstreams
+```bash
+aws bedrock put-model-invocation-logging-configuration --logging-config '{
+  "s3Config": {"bucketName": "my-bucket", "keyPrefix": "bedrock"}, "textDataDeliveryEnabled": true }'
+```
 
-| Provider | `--upstream` | Client base URL via Deltapack | Auth header (passed through) |
-|---|---|---|---|
-| Anthropic | `https://api.anthropic.com` | `http://127.0.0.1:8080` | `x-api-key` or `Authorization: Bearer` |
-| OpenAI | `https://api.openai.com` | `http://127.0.0.1:8080/v1` | `Authorization: Bearer` |
-| Azure OpenAI | `https://<resource>.openai.azure.com` | `http://127.0.0.1:8080/openai/v1/` | `api-key` |
-| Gemini (native) | `https://generativelanguage.googleapis.com` | `http://127.0.0.1:8080` | `x-goog-api-key` |
-| Gemini (OpenAI-compatible) | `https://generativelanguage.googleapis.com` | `http://127.0.0.1:8080/v1beta/openai/` | `Authorization: Bearer` |
-| OpenRouter | `https://openrouter.ai` | `http://127.0.0.1:8080/api/v1` | `Authorization: Bearer` |
-| Groq | `https://api.groq.com` | `http://127.0.0.1:8080/openai/v1` | `Authorization: Bearer` |
-| Together | `https://api.together.ai` | `http://127.0.0.1:8080/v1` | `Authorization: Bearer` |
-| Fireworks | `https://api.fireworks.ai` | `http://127.0.0.1:8080/inference/v1` | `Authorization: Bearer` |
-| Mistral | `https://api.mistral.ai` | `http://127.0.0.1:8080` (SDK) or `/v1` (OpenAI-style clients) | `Authorization: Bearer` |
-| DeepSeek | `https://api.deepseek.com` | `http://127.0.0.1:8080` (Anthropic format: `/anthropic`) | `Authorization: Bearer` |
-| xAI | `https://api.x.ai` | `http://127.0.0.1:8080/v1` | `Authorization: Bearer` |
-| Cerebras | `https://api.cerebras.ai` | `http://127.0.0.1:8080/v1` | `Authorization: Bearer` |
+```bash
+aws s3 cp --recursive s3://my-bucket/bedrock/AWSLogs/ ./bedrock-logs/
+```
 
-AWS Bedrock is not on this list: its SigV4 signature covers the host name. Use its
-[invocation logs](#aws-bedrock).
+```bash
+find bedrock-logs -name '*.json.gz' | sort | xargs zcat | jq -c . | deltapack log pack bedrock.dpk --window 32
+```
+
+`jq -c .` normalises to one record per line, whatever the files' layout. Bedrock requests are
+SigV4-signed over the host name, so a base-URL proxy (B) would need the client to sign for Bedrock's
+host. Use the logs.
+
+Docs: [model invocation logging](https://docs.aws.amazon.com/bedrock/latest/userguide/model-invocation-logging.html).
+
+### Azure API Management (Azure OpenAI)
+
+Enable "Log LLM messages", with prompts and completions, under the API's Azure Monitor diagnostic
+logs. Rows land in `ApiManagementGatewayLlmLog` (`RequestMessages`, `ResponseMessages`), split into
+32 KB chunks, with a 2 MB cap per request. Export the table as JSON lines, joining chunks on
+`CorrelationId`, then pack it (C).
+
+For Azure OpenAI directly, use B with `--upstream https://<resource>.openai.azure.com` and client base
+URL `http://127.0.0.1:8080/openai/v1/`. The `api-key` header passes through.
+
+Docs: [LLM logs](https://learn.microsoft.com/en-us/azure/api-management/api-management-howto-llm-logs).
+
+### Google Vertex AI
+
+Request-response logging (`setPublisherModelConfig` with `loggingConfig`) writes `full_request` and
+`full_response` to BigQuery. Pairs over 10 MB are not recorded.
+
+```bash
+bq query --format=json --max_rows=1000000 --nouse_legacy_sql 'SELECT * FROM `proj.ds.request_response_logging`' | jq -c '.[]' | deltapack log pack vertex.dpk
+```
+
+For large tables, export to GCS as newline-delimited JSON instead, then pack the files.
+
+Docs: [request-response logging](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/multimodal/request-response-logging).
+
+---
 
 ## Not supported
 
