@@ -45,11 +45,12 @@ grep " $deb\$" sums.txt | sha256sum -c -
 dpkg-deb -x "$deb" root
 OS="$work/root/usr/bin"
 
-# the gateway, as its systemd unit runs it, with deploy/openshell/gateway.toml
+# the gateway, as its systemd unit runs it, with deploy/openshell/gateway.toml, on the Docker driver:
+# left unset, the gateway probes for a driver and takes Podman wherever it is installed (as on CI runners)
 cp "$here/deploy/openshell/gateway.toml" "$HOME/.config/openshell/gateway.toml"
 "$OS/openshell-gateway" config preflight --path "$HOME/.config/openshell/gateway.toml"
 "$OS/openshell-gateway" generate-certs --output-dir "$OPENSHELL_LOCAL_TLS_DIR" --server-san host.openshell.internal
-(cd "$HOME/.local/state/openshell/gateway" && exec "$OS/openshell-gateway" --config "$HOME/.config/openshell/gateway.toml") > gateway.log 2>&1 &
+(cd "$HOME/.local/state/openshell/gateway" && exec "$OS/openshell-gateway" --config "$HOME/.config/openshell/gateway.toml" --compute-driver docker) > gateway.log 2>&1 &
 pids+=($!)
 until_true 120 port_open 17670 || fail "the gateway did not listen on 17670"
 "$OS/openshell" gateway add --local --name local https://127.0.0.1:17670 > /dev/null
