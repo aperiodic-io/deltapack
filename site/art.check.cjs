@@ -45,6 +45,7 @@ async function pointAt(p, sel, fx) {
     assert.ok(painted, 'the outermost triangle covers every corner');
     for (const sel of ['.hero canvas', '#numbers canvas', '#how canvas'])
       assert.ok(Number(await p.locator(sel).evaluate(c => getComputedStyle(c).opacity)) <= 0.5, sel + ' is translucent');
+    assert.equal(await p.locator('.hero').evaluate(h => getComputedStyle(h).backgroundColor), 'rgb(255, 255, 255)', 'the faded tunnel sits on paper, keeping its colours');
     const h1 = await p.locator('.hero h1').boundingBox();
     assert.ok(h1.y + h1.height <= viewport.height, 'headline sits in the first screen');
     const a = await frame(p); await p.waitForTimeout(500); const b = await frame(p);
