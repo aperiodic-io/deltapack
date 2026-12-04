@@ -206,7 +206,7 @@ jobs:
       - id: plan
         run: |
           git diff origin/${{ github.base_ref }}... -- '*.rs' > pr.diff
-          n=$(cargo mutants --list --in-diff pr.diff | wc -l)
+          n=$(cargo mutants --workspace --list --in-diff pr.diff | wc -l)
           k=$(( (n + 49) / 50 )); if [ "$k" -gt 4 ]; then k=4; fi
           echo "$n mutants: $k shards"
           echo "count=$k" >> "$GITHUB_OUTPUT"
@@ -240,7 +240,7 @@ jobs:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: "prlimit --as=4294967296"
         run: |
           c=0
-          cargo mutants --in-diff pr.diff --no-shuffle --shard ${{ matrix.shard }}/${{ needs.mutants-plan.outputs.count }} || c=$?
+          cargo mutants --workspace --in-diff pr.diff --no-shuffle --shard ${{ matrix.shard }}/${{ needs.mutants-plan.outputs.count }} || c=$?
           if [ "$c" -eq 3 ] && [ -s mutants.out/timeout.txt ] && ! [ -s mutants.out/missed.txt ]; then c=0; fi
           exit "$c"
 

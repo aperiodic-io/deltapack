@@ -11,6 +11,10 @@ keywords = ["compression", "llm", "logging", "delta", "zstd"]
 categories = ["compression", "encoding"]
 include = ["/src", "/README.md", "/SPEC.md", "/LICENSE"]
 
+# docs.rs: every feature's API (the default is none)
+[package.metadata.docs.rs]
+all-features = true
+
 [features]
 # the codec, DPK1 (log) and the DPD1 client and store: no HTTP stack. The `deltapack` binary is
 # deltapack-cli (cli/).
