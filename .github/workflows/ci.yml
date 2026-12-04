@@ -28,7 +28,8 @@ jobs:
       # the library alone (what most users build) and everything (the proxies and their tests)
       - run: cargo clippy --all-targets --no-default-features -- -D warnings
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
-      - run: cargo doc --no-deps --workspace --all-features
+      # the library's API: the binary (cli/) has none
+      - run: cargo doc --no-deps --all-features
         env: { RUSTDOCFLAGS: -D warnings }
       # what crates.io would receive builds on its own: the library, and the CLI against it
       - run: cargo package --locked --workspace --all-features
