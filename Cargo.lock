@@ -503,21 +503,38 @@ checksum = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06"
 name = "deltapack"
 version = "0.1.0"
 dependencies = [
- "brotli",
- "brotli-decompressor",
  "bytes",
  "chacha20poly1305",
- "clap",
- "cucumber",
- "flate2",
  "futures-util",
  "hkdf",
  "http",
  "http-body",
  "http-body-util",
+ "proptest",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "tower-layer",
+ "tower-service",
+ "zstd-safe",
+]
+
+[[package]]
+name = "deltapack-cli"
+version = "0.1.0"
+dependencies = [
+ "brotli",
+ "brotli-decompressor",
+ "bytes",
+ "clap",
+ "cucumber",
+ "deltapack",
+ "flate2",
+ "futures-util",
+ "http",
+ "http-body-util",
  "hyper",
  "hyper-util",
- "proptest",
  "reqwest",
  "serde_json",
  "sha2",

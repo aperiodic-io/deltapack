@@ -6,8 +6,8 @@
 * Arize Phoenix behind `deltapack collect --forward`: Phoenix takes every trace (counted through its
   GraphQL API), and deltapack holds every batch.
 
-Needs Docker (host networking, so Linux) and DELTAPACK_BIN, the `deltapack` binary built with the
-`proxy` feature. Run: DELTAPACK_BIN=target/debug/deltapack python3 -m unittest tests/backends/test_backends.py
+Needs Docker (host networking, so Linux) and DELTAPACK_BIN, the `deltapack` binary (`cargo build -p
+deltapack-cli`). Run: DELTAPACK_BIN=target/debug/deltapack python3 -m unittest tests/backends/test_backends.py
 """
 
 import json

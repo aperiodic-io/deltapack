@@ -6,7 +6,7 @@ WORKDIR /src
 COPY rust-toolchain.toml .
 RUN rustup show active-toolchain
 COPY . .
-RUN cargo build --release --locked --features proxy && strip target/release/deltapack
+RUN cargo build --release --locked -p deltapack-cli && strip target/release/deltapack
 
 FROM debian:bookworm-slim
 COPY --from=build /src/target/release/deltapack /usr/local/bin/deltapack

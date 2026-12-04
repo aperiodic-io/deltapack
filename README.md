@@ -69,7 +69,7 @@ Each turn re-sends the full prompt; each record after the first stores only the 
 If your agent, framework, or gateway already emits OpenTelemetry, you don't need to change a line of code. Start the collector, point your OTLP exporter at it, and every span and log record lands on your disk.
 
 ```bash
-cargo install deltapack --features proxy
+cargo install deltapack-cli
 ```
 
 Other ways to install:
@@ -527,8 +527,8 @@ deltas on.
 [AGENTS.md](AGENTS.md) is how changes are made here: test first.
 
 ```bash
-cargo test --all-features                       # unit, property, integration and acceptance tests
-cargo test --all-features --test acceptance     # the proxies as processes (tests/acceptance/features/)
+cargo test --workspace --all-features           # unit, property, integration and acceptance tests
+cargo test -p deltapack-cli --test acceptance   # the proxies as processes (cli/tests/acceptance/features/)
 cargo kani --lib                                # the codec's proofs (Kani 0.68)
 cd fuzz && cargo +nightly fuzz run delta        # or roundtrip
 cargo mutants                                   # every mutant must be caught (.cargo/mutants.toml)
@@ -538,7 +538,7 @@ cargo mutants                                   # every mutant must be caught (.
 |---|---|
 | Unit and property tests (`src/*.rs`) | Wire layout, every refusal path, any base and target round-tripping, corruption never rebuilding a wrong body, the store's budget and LRU, base choice across interleaved conversations. |
 | Integration (`tests/integration.rs`) | Client and server layer together, in process: what the handler receives, tenant isolation, limits. |
-| Acceptance (`tests/acceptance/`) | Both proxies as real processes, with a byte-counting relay between them, against a recording upstream: byte-exact forwarding, streamed responses, wire size, server restarts, API keys, plain clients, corrupt deltas. |
+| Acceptance (`cli/tests/acceptance/`) | Both proxies as real processes, with a byte-counting relay between them, against a recording upstream: byte-exact forwarding, streamed responses, wire size, server restarts, API keys, plain clients, corrupt deltas. |
 | Formal (`cargo kani`) | Over all inputs of bounded size: varints are canonical and round-trip; `parse` never panics and accepts only headers that fit; no header can make `apply`'s slicing go out of bounds; prefix and suffix scans are the longest and never overrun. |
 | Fuzzing (`fuzz/`) | Any bytes as a delta against any base, and any base and target round-tripping, under libFuzzer. |
 | Mutation (`cargo mutants`) | Every mutant in a pull request's diff must fail a test. |

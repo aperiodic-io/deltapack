@@ -64,6 +64,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "deltapack"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "sha2",
+ "zstd-safe",
+]
+
+[[package]]
+name = "deltapack-fuzz"
+version = "0.0.0"
+dependencies = [
+ "arbitrary",
+ "deltapack",
+ "libfuzzer-sys",
+]
+
+[[package]]
 name = "derive_arbitrary"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -135,24 +153,6 @@ checksum = "a9fd2f41a1cba099f79a0b6b6c35656cf7c03351a7bae8ff0f28f25270f929d2"
 dependencies = [
  "arbitrary",
  "cc",
-]
-
-[[package]]
-name = "deltapack"
-version = "0.1.0"
-dependencies = [
- "bytes",
- "sha2",
- "zstd-safe",
-]
-
-[[package]]
-name = "deltapack-fuzz"
-version = "0.0.0"
-dependencies = [
- "arbitrary",
- "libfuzzer-sys",
- "deltapack",
 ]
 
 [[package]]

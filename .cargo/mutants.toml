@@ -8,7 +8,7 @@ profile = "mutants"
 # is filed as unviable instead of tested.
 cap_lints = true
 # every test, the acceptance scenarios (the binary) included
-additional_cargo_args = ["--all-features"]
+additional_cargo_args = ["--workspace", "--all-features"]
 exclude_re = [
   # Equivalent mutant: an item exactly the room left (`room + n == max`) is sent alone and whole
   # whether it is split (into one part: itself) or not.

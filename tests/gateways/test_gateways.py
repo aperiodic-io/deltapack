@@ -10,8 +10,8 @@ For each of LiteLLM, Kong AI Gateway and Portkey:
   Portkey, which exports none, `deltapack server --record-dir` in front of it) is stored by deltapack
   in DPK1, holds every request, and takes a fraction of the bytes logged.
 
-Needs Docker (host networking, so Linux) and DELTAPACK_BIN, the `deltapack` binary built with the
-`proxy` feature. Run: DELTAPACK_BIN=target/debug/deltapack python3 -m unittest tests/gateways/test_gateways.py
+Needs Docker (host networking, so Linux) and DELTAPACK_BIN, the `deltapack` binary (`cargo build -p
+deltapack-cli`). Run: DELTAPACK_BIN=target/debug/deltapack python3 -m unittest tests/gateways/test_gateways.py
 """
 
 import hashlib

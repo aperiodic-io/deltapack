@@ -77,8 +77,8 @@ client                                    server
 
 ```toml
 [dependencies]
-deltapack = "0.1"                                           # codec, client, server layer
-# deltapack = { version = "0.1", default-features = false } # codec and client only
+deltapack = { version = "0.1", features = ["server"] } # codec, client, server layer
+# deltapack = "0.1"                                   # codec and client only: no HTTP stack
 ```
 
 **Server.** Wrap your handler. Here it is axum, but any `tower` stack works:

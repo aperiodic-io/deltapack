@@ -23,14 +23,15 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
       - run: scripts/versions.sh
+      - run: scripts/lib-deps.sh
       - run: cargo fmt --all --check
       # the library alone (what most users build) and everything (the proxies and their tests)
       - run: cargo clippy --all-targets --no-default-features -- -D warnings
-      - run: cargo clippy --all-targets --all-features -- -D warnings
-      - run: cargo doc --no-deps --all-features
+      - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - run: cargo doc --no-deps --workspace --all-features
         env: { RUSTDOCFLAGS: -D warnings }
-      # what crates.io would receive builds on its own
-      - run: cargo package --locked --all-features
+      # what crates.io would receive builds on its own: the library, and the CLI against it
+      - run: cargo package --locked --workspace --all-features
       # the site's integrations section is what scripts/site_integrations.py makes of the guide
       - run: python3 -m unittest tests/site/test_site.py -v
 
@@ -43,11 +44,11 @@ jobs:
       - uses: taiki-e/install-action@4cef1412cce204788f482e778a0b9187f9626a29 # v2
         with: { tool: "cargo-nextest,cargo-llvm-cov" }
       # unit, property and integration tests with coverage; acceptance runs separately
-      - run: cargo llvm-cov nextest --all-features --lcov --output-path lcov.info -E 'not binary(acceptance)'
-      - run: cargo test --doc --all-features
+      - run: cargo llvm-cov nextest --workspace --all-features --lcov --output-path lcov.info -E 'not binary(acceptance)'
+      - run: cargo test --doc --workspace --all-features
       - run: scripts/coverage-gate.sh lcov.info
 
-  # the proxies as real processes, between a tool and a recording upstream (tests/acceptance/)
+  # the proxies as real processes, between a tool and a recording upstream (cli/tests/acceptance/)
   acceptance:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -55,7 +56,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
-      - run: cargo test --locked --all-features --test acceptance
+      - run: cargo test --locked -p deltapack-cli --test acceptance
 
   # deltapack with LiteLLM, Kong AI Gateway and Portkey as their real containers (tests/gateways/):
   # requests through deltapack client and server reach a mock model through each gateway, and each
@@ -67,7 +68,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
-      - run: cargo build --locked --features proxy
+      - run: cargo build --locked -p deltapack-cli
       - run: python3 -m unittest tests/gateways/test_gateways.py -v
         env: { DELTAPACK_BIN: target/debug/deltapack }
 
@@ -80,7 +81,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
-      - run: cargo build --locked --features proxy
+      - run: cargo build --locked -p deltapack-cli
       - run: python3 -m unittest tests/backends/test_backends.py -v
         env: { DELTAPACK_BIN: target/debug/deltapack }
       # deploy/openshell/: OpenShell's profiles and gateway settings, and the proxy as they use it
@@ -97,7 +98,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
-      - run: cargo build --locked --features proxy
+      - run: cargo build --locked -p deltapack-cli
       - run: tests/integrations/openshell_e2e.sh
         env: { DELTAPACK_BIN: target/debug/deltapack }
 
@@ -146,7 +147,7 @@ jobs:
         with: { go-version-file: go/otelcol/deltapackexporter/go.mod, cache-dependency-path: "go/**/go.sum" }
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
-      - run: cargo build --features proxy
+      - run: cargo build -p deltapack-cli
       - run: test -z "$(gofmt -l go)"
       - run: go vet ./... && go test -race ./...
         working-directory: go
@@ -164,7 +165,7 @@ jobs:
         with: { node-version: "22.19", cache: npm, cache-dependency-path: ts/package-lock.json }
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
-      - run: cargo build --features proxy
+      - run: cargo build -p deltapack-cli
       - run: npm ci && npm test
         working-directory: ts
         env: { DELTAPACK_BIN: "${{ github.workspace }}/target/debug/deltapack" }
@@ -184,7 +185,7 @@ jobs:
       - run: pip install maturin==1.16.0
       - run: maturin build --release -m python/Cargo.toml -o dist
       - run: pip install dist/*.whl
-      - run: cargo build --features proxy
+      - run: cargo build -p deltapack-cli
       - run: python -m unittest discover -s python/tests -v
         env: { DELTAPACK_BIN: target/debug/deltapack }
       # the CLI's own wheel: built (into the same target), installed, run
