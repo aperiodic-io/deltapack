@@ -10,7 +10,7 @@ class Deltapack < Formula
   depends_on "rust" => :build
 
   def install
-    system "cargo", "install", *std_cargo_args, "--features", "proxy"
+    system "cargo", "install", *std_cargo_args(path: "cli")
   end
 
   test do

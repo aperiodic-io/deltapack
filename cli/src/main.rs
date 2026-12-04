@@ -43,7 +43,7 @@ type BoxError = Box<dyn std::error::Error + Send + Sync>;
 type ResBody = UnsyncBoxBody<Bytes, BoxError>;
 
 #[derive(Parser)]
-#[command(version, about)]
+#[command(name = "deltapack", version, about)]
 struct Cli {
     #[command(subcommand)]
     mode: Mode,

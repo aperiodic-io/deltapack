@@ -275,7 +275,7 @@ footer { border-top: 1px solid var(--line); padding-block: 32px 48px; display: f
       <h2>Drop it in with one environment variable</h2>
       <p class="lede">If your agent, SDK, or gateway already emits OpenTelemetry, you don’t need to change a line of code. Start the collector, point your exporter at it, and it stays completely out of your LLM request path.</p>
     </div>
-    <div class="term"><span class="label">Install</span><pre>cargo install deltapack --features proxy
+    <div class="term"><span class="label">Install</span><pre>cargo install deltapack-cli
 <span class="c"># or: pip install deltapack-cli · brew install deltapack · ghcr.io/aperiodic-io/deltapack</span></pre></div>
     <div class="term"><span class="label">Start the collector</span><pre>deltapack collect --record-dir ~/deltapack   <span class="c"># OTLP/HTTP on :4318, OTLP/gRPC on :4317</span></pre></div>
     <div class="term"><span class="label">Point your OTel exporter at it</span><pre>export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318

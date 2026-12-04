@@ -1,0 +1,60 @@
+[package]
+name = "deltapack-cli"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "Apache-2.0"
+description = "The deltapack command: an OpenTelemetry collector and recording proxy that stores LLM prompts as deltas (DPK1), and the DPD1 client and server proxies."
+repository = "https://github.com/aperiodic-io/deltapack"
+readme = "../README.md"
+keywords = ["compression", "llm", "logging", "proxy", "opentelemetry"]
+categories = ["compression", "command-line-utilities", "web-programming::http-server"]
+
+[[bin]]
+name = "deltapack"
+path = "src/main.rs"
+
+[dependencies]
+deltapack = { version = "0.1.0", path = "..", features = ["server", "encrypt", "show"] }
+bytes = "1"
+clap = { version = "4", features = ["derive", "env"] }
+# compressed request bodies (gzip, deflate, br, zstd, snappy) are decoded before they are deltas
+# or records; zstd is zstd-safe's
+flate2 = "1"
+brotli-decompressor = "6"
+snap = "1"
+zstd-safe = { version = "7", default-features = false, features = ["std"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+http = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["server", "http1", "http2"] }
+hyper-util = { version = "0.1", features = ["tokio", "server-auto", "server-graceful", "service"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "http2"] }
+# `deltapack log show`: OTLP JSON read, and every record written, as JSON
+serde_json = "1"
+# the read API compares bearer tokens by digest
+sha2 = "0.10"
+# `server` records WebSocket traffic (realtime and voice APIs) as it proxies it
+tokio-tungstenite = { version = "0.26", default-features = false, features = ["connect", "handshake", "rustls-tls-webpki-roots"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
+tower-layer = "0.3"
+tower-service = "0.3"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+
+[dev-dependencies]
+brotli = "9"                 # brotli fixtures for the decoding tests
+cucumber = "0.23"
+hyper = { version = "1", features = ["server", "http1", "client", "http2"] }
+hyper-util = { version = "0.1", features = ["tokio", "server-auto", "service"] }
+reqwest = { version = "0.12", default-features = false, features = ["stream"] }
+tokio = { version = "1", features = ["full", "test-util"] }
+
+# the proxies run as real processes against a recording upstream (tests/acceptance/)
+[[test]]
+name = "acceptance"
+path = "tests/acceptance/main.rs"
+harness = false
+
+[lints]
+workspace = true

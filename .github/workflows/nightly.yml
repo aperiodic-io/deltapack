@@ -28,7 +28,7 @@ jobs:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: "prlimit --as=4294967296"
         run: |
           c=0
-          cargo mutants --no-shuffle --shard ${{ matrix.shard }}/4 || c=$?
+          cargo mutants --workspace --no-shuffle --shard ${{ matrix.shard }}/4 || c=$?
           if [ "$c" -eq 3 ] && [ -s mutants.out/timeout.txt ] && ! [ -s mutants.out/missed.txt ]; then c=0; fi
           exit "$c"
       - if: always()

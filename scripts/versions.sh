@@ -5,6 +5,7 @@
 set -euo pipefail
 v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 check() { [ "$2" = "$v" ] || { echo "$1 is $2, the crate is $v"; exit 1; }; }
+check cli/Cargo.toml "$(sed -n 's/^version = "\(.*\)"/\1/p' cli/Cargo.toml | head -1)"
 check python/Cargo.toml "$(sed -n 's/^version = "\(.*\)"/\1/p' python/Cargo.toml | head -1)"
 check ts/package.json "$(sed -n 's/^  "version": "\(.*\)",/\1/p' ts/package.json)"
 check "the exporter's require of the Go module" \

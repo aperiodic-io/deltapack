@@ -11,7 +11,7 @@ case "$target" in
 esac
 rustup toolchain install # the one rust-toolchain.toml names
 rustup target add "$target"
-cargo build --release --locked --features proxy --target "$target"
+cargo build --release --locked -p deltapack-cli --target "$target"
 name="deltapack-$version-$target"
 mkdir -p "$name"
 cp "${CARGO_TARGET_DIR:-target}/$target/release/deltapack" LICENSE README.md "$name/"

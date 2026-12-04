@@ -1,5 +1,5 @@
 name: release
-# A tag `vX.Y.Z` on main publishes that version: the crate to crates.io, the image to
+# A tag `vX.Y.Z` on main publishes that version: the crates (deltapack, deltapack-cli) to crates.io, the image to
 # ghcr.io/aperiodic-io/deltapack:X.Y.Z (and :latest), a GitHub release with its CHANGELOG entry, a
 # Linux binary for each platform (scripts/binary.sh; ci.yml's `binaries` job builds the same) and a
 # Homebrew formula; the Python wheels (`deltapack`, `deltapack-cli`) to PyPI, the TypeScript reader
@@ -16,7 +16,7 @@ on:
     tags: ["v*"]
   pull_request:
     paths:
-      [.github/workflows/release.yml, Formula/**, python/**, ts/**, go/**, scripts/**, src/**, Dockerfile,
+      [.github/workflows/release.yml, Formula/**, python/**, ts/**, go/**, scripts/**, src/**, cli/**, Dockerfile,
        Cargo.toml, Cargo.lock, rust-toolchain.toml, CHANGELOG.md, README.md, LICENSE]
   workflow_dispatch:
 permissions: { contents: read }
@@ -35,7 +35,8 @@ jobs:
         run: scripts/versions.sh "$VERSION"
       - if: env.PUBLISH != 'true'
         run: scripts/versions.sh
-      - run: cargo publish --locked --dry-run
+      # the library, and the CLI against the library as packaged
+      - run: cargo publish --locked --workspace --dry-run
 
   image:
     runs-on: ubuntu-24.04
@@ -65,7 +66,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - run: cargo publish --locked
+      # the library first: deltapack-cli depends on it
+      - run: cargo publish --locked --workspace
         env: { CARGO_REGISTRY_TOKEN: "${{ secrets.CARGO_REGISTRY_TOKEN }}" }
 
   publish-image:

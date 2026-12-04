@@ -2,7 +2,8 @@
 
 One tag releases everything: `vX.Y.Z` on a commit of `main` that passed CI.
 
-1. Set the version everywhere it is written, the same in each: `Cargo.toml`, `python/Cargo.toml`
+1. Set the version everywhere it is written, the same in each: `Cargo.toml`, `cli/Cargo.toml` (and
+   its requirement of `deltapack`), `python/Cargo.toml`
    (both wheels take theirs from Cargo), `ts/package.json`, and the exporter's requirement of the Go
    module (`go/otelcol/deltapackexporter/go.mod`: `github.com/aperiodic-io/deltapack/go vX.Y.Z`).
    `scripts/versions.sh` checks they agree; CI runs it on every pull request.
@@ -25,7 +26,7 @@ pre-release (`vX.Y.Z-rc.1`).
 
 | What | Where | Set up once |
 |---|---|---|
-| The crate | crates.io | the `CARGO_REGISTRY_TOKEN` secret |
+| The crates `deltapack` (the library) and `deltapack-cli` (the binary) | crates.io | the `CARGO_REGISTRY_TOKEN` secret |
 | The image | ghcr.io/aperiodic-io/deltapack | nothing (the workflow's token) |
 | Binaries (Linux x86_64 and aarch64), the release notes | the GitHub release | nothing |
 | `deltapack`, `deltapack-cli` (wheels for Linux x86_64 and aarch64; the library's sdist, which pip builds elsewhere) | PyPI | for each name, a pending trusted publisher (the projects do not exist until the first upload): this repository, workflow `release.yml`, environment `pypi`; and the `pypi` environment in this repository's settings |

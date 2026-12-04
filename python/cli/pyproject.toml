@@ -1,5 +1,5 @@
 # `pip install deltapack-cli`: the `deltapack` command (collect, server, log), built from the crate
-# with the `proxy` feature, as a wheel of its own (the library's wheel stays small).
+# deltapack-cli (cli/), as a wheel of its own (the library's wheel stays small).
 [build-system]
 requires = ["maturin>=1.8,<2"]
 build-backend = "maturin"
@@ -21,5 +21,4 @@ Repository = "https://github.com/aperiodic-io/deltapack"
 
 [tool.maturin]
 bindings = "bin"
-manifest-path = "../../Cargo.toml"
-features = ["proxy"]
+manifest-path = "../../cli/Cargo.toml"

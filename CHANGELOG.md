@@ -5,6 +5,11 @@ version byte (SPEC.md); a crate release that changes it says so here.
 
 ## [Unreleased]
 
+- The `deltapack` binary is its own crate, `deltapack-cli` (`cli/`; `cargo install deltapack-cli`),
+  and the `proxy` feature is gone: the `deltapack` crate is the library alone, with no async
+  runtime, HTTP client or CLI parser among its dependencies (`scripts/lib-deps.sh` holds it to
+  that). Its default features are now none; the tower layer is `features = ["server"]`.
+
 - OpenShell: `deploy/openshell/gateway.toml` is schema version 2 (the gateway refused the file
   without `[openshell] version = 2`). CI runs both routes against OpenShell 0.1.10
   (`tests/integrations/openshell_e2e.sh`).
