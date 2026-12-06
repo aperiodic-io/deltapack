@@ -1,0 +1,12 @@
+[package]
+name = "dpbench"
+version = "0.0.0"
+edition = "2024"
+[dependencies]
+deltapack = { path = "../..", default-features = false }
+zstd-safe = { version = "7", default-features = false, features = ["std"] }
+sha2 = "0.10"
+bytes = "1"
+[profile.release]
+debug = false
+[workspace]
