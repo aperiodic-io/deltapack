@@ -296,7 +296,7 @@ deltapack log show  ~/deltapack/*.dpk   <span class="c"># one JSON line per span
     <div class="disk">
       <div>
         <h3>Why zstd and column stores fall short</h3>
-        <p>Block compressors only look inside one block at a time. With 16 agents running in parallel, the previous turn of a prompt usually lands in an earlier block, and long contexts outgrow a block altogether. Deltapack matches each record directly against recent records, regardless of size.</p>
+        <p>Block compressors only look inside one block at a time. With 16 agents running in parallel, the previous turn of a prompt usually lands in an earlier block, and long contexts outgrow a block altogether. Deltapack matches each record directly against the same session’s previous turn (or recent records in a sliding window), regardless of size.</p>
       </div>
       <div class="bars">
         <div class="bar-item">
@@ -359,7 +359,7 @@ deltapack log show  ~/deltapack/*.dpk   <span class="c"># one JSON line per span
     <div class="sec-head">
       <p class="label">How it works</p>
       <h2>Every turn stores only what changed</h2>
-      <p class="lede">When a new record arrives, Deltapack compares it against recent records in a sliding window. It keeps pointers to the unchanged prefix and suffix, then compresses only the new middle with Zstandard (referencing the base so moved text is still deduplicated).</p>
+      <p class="lede">When a new record arrives, Deltapack matches it to the same session’s previous record (by DPD1 base hash, OTLP trace ID, or conversation prefix, falling back to a recent sliding window). It keeps pointers to the unchanged prefix and suffix, then compresses only the new turn with Zstandard using the whole base as its reference — so anything repeated from earlier in the conversation is still deduplicated.</p>
     </div>
     <div class="art"><canvas id="moire" aria-hidden="true"></canvas></div>
     <p class="fine">Two copies of the Deltapack mark, with the orange layer shifted by your cursor. Where they overlap, the field stays calm; the visible pattern is only the difference, which is all a delta stores.</p>
@@ -381,11 +381,11 @@ deltapack log show  ~/deltapack/*.dpk   <span class="c"># one JSON line per span
     <div class="lattice" style="margin-top:28px">
       <div class="cell">
         <h3>Byte-exact, verified on read</h3>
-        <p>Every record stores a SHA-256 hash of its original body and verifies it on read. If a file is corrupted, you get an error, never silent bad data.</p>
+        <p>Every record stores the SHA-256 hash of its rebuilt body (without repeating the base hash) and verifies it on read. If a file is corrupted, you get an error, never silent bad data.</p>
       </div>
       <div class="cell">
         <h3>Random access in milliseconds</h3>
-        <p>Read any single record on its own (64 ms on the benchmark) without unpacking the whole file. Delta chain depth is strictly bounded.</p>
+        <p>Read any single record on its own without unpacking the whole file. Delta chain depth is strictly capped at 64 records, and scans hold only bases still needed by later records.</p>
       </div>
       <div class="cell">
         <h3>Crash-safe appends</h3>
@@ -401,16 +401,16 @@ deltapack log show  ~/deltapack/*.dpk   <span class="c"># one JSON line per span
       </div>
       <div class="cell">
         <h3>Small, open file format</h3>
-        <p>No proprietary database or lock-in: just Zstandard frames behind a few varints, specified in <a href="https://github.com/aperiodic-io/deltapack/blob/main/SPEC.md">SPEC.md</a> and verified with property tests, Kani proofs, fuzzing, and mutation testing.</p>
+        <p>No proprietary database or lock-in: just compact Zstandard frames behind a few varints, specified in <a href="https://github.com/aperiodic-io/deltapack/blob/main/SPEC.md">SPEC.md</a> and verified with property tests, Kani proofs, fuzzing, and mutation testing.</p>
       </div>
     </div>
 
     <div class="byoc">
       <div>
-        <p class="label">DPD1 · on the wire</p>
+        <p class="label">DPD1 v2 · on the wire</p>
         <h3>Shrink requests over the network, too</h3>
       </div>
-      <p>Agents that re-upload multi-megabyte conversations on every turn can send each request as a delta to a Deltapack server, which rebuilds the exact payload before forwarding it to the provider. A 6 MiB request adding one turn crosses the wire in 141 bytes.</p>
+      <p>Agents that re-upload multi-megabyte conversations on every turn can send each request as a DPD1 v2 delta (whole-base Zstandard reference, negotiated automatically via <code>dpd1-version: 2</code>) to a Deltapack server, which rebuilds the exact payload before forwarding it to the provider. A 6 MiB request adding one turn crosses the wire in 141 bytes.</p>
       <a class="btn btn-line" href="https://github.com/aperiodic-io/deltapack/blob/main/docs/dpd1.md">Read the DPD1 spec</a>
     </div>
   </section>

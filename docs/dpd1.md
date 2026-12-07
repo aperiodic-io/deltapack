@@ -48,6 +48,7 @@ client                                    server
   │  POST  (full body)  dpd1-keep: ?1       │
   │ ──────────────────────────────────────▶ │  keeps the body
   │ ◀────────────────────────────────────── │  dpd1-kept: <sha256>
+  │                                         │  dpd1-version: 2
   │                                         │
   │  POST  content-encoding: dpd1           │
   │  (delta: base hash, target hash, edit)  │
@@ -59,9 +60,10 @@ client                                    server
   forwarded. The handler gets the original bytes, `content-length` and all, so request signing and
   prompt caching are unaffected.
 - The worst case is one normal request. A client deltas only against a body the server confirmed
-  it kept (`dpd1-kept`). A server without DPD1 never confirms, so the client sends plain requests.
-  A server that lost a base (restart, eviction, another replica) answers `409`, and the client
-  resends that one request in full.
+  it kept (`dpd1-kept`), and sends version 2 (whole-base Zstandard reference) only once the server
+  advertises `dpd1-version: 2`. A server without DPD1 never confirms, so the client sends plain
+  requests. A server that lost a base (restart, eviction, another replica) answers `409`, and the
+  client resends that one request in full.
 - Bases are named by content hash, not by session or connection, so any request can be retried on
   any connection.
 - Bases are scoped by the `authorization` / `x-api-key` header. A client cannot use, or learn of,
@@ -106,7 +108,11 @@ if request.is_delta() && response.headers().contains_key(deltapack::ERROR) {
     // the server no longer has the base; it did not forward the request
     response = send(request.body(), &request.plain_headers()).await;
 }
-client.confirm(&request, response.headers().get(deltapack::KEPT).and_then(|v| v.to_str().ok()));
+let kept = response.headers().get(deltapack::KEPT).and_then(|v| v.to_str().ok());
+if kept.is_some() {
+    client.confirm_version(response.headers().get(deltapack::VERSION).and_then(|v| v.to_str().ok()));
+}
+client.confirm(&request, kept);
 ```
 
 The flags of both proxies and their metrics are in the [README](../README.md#proxy-reference).

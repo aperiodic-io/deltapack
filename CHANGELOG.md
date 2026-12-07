@@ -5,6 +5,25 @@ version byte (SPEC.md); a crate release that changes it says so here.
 
 ## [Unreleased]
 
+- **DPD1 version 2 and DPK1 versions 3 & 4** (SPEC.md §3, §7):
+  - DPD1 v2 (`version = 2`) uses the whole base `B` as zstd's raw-content prefix instead of only
+    the base's middle, so new turns that repeat earlier conversation content still compress against
+    it (falling back to v1 past the 128 MiB window cap, with LDM enabled only when `span > 1 MiB`).
+    Over HTTP, `Dpd1Layer` advertises `dpd1-version: 2` alongside `dpd1-kept`, and `Client` sends
+    v2 only once advertised.
+  - DPK1 v3 (unsealed) and v4 (sealed) store compact deltas without the redundant `"DPD1"` magic or
+    32-byte base hash (36 bytes saved per record; every rebuilt body is still verified by its
+    target SHA-256). Readers in Rust, Go, TypeScript, and Python read DPK1 versions 1–4 and DPD1
+    versions 1–2.
+  - Chains are capped at 64 records (down from 4,096) for bounded random-access latency, restarting
+    whole at 64 rather than jumping to another session.
+  - Session-keyed base selection (`Writer::append_keyed`, `session_prefix_key`, default
+    `--record-window 4096`): `server --record-dir` uses the DPD1 base hash or plain-request
+    conversation prefix, and `collect` uses OTLP trace IDs. `Reader::scan` / iterators across Rust,
+    Go, and TypeScript hold only bodies still referenced by later records.
+  - The unkeyed slow-path fallback is capped at 4 candidates instead of trying all 16 recent
+    records.
+
 - The `deltapack` binary is its own crate, `deltapack-cli` (`cli/`; `cargo install deltapack-cli`),
   and the `proxy` feature is gone: the `deltapack` crate is the library alone, with no async
   runtime, HTTP client or CLI parser among its dependencies (`scripts/lib-deps.sh` holds it to

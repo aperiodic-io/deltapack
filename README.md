@@ -428,11 +428,11 @@ CI tests Deltapack against real container images of **LiteLLM** 1.110, **Kong** 
 
 ## How it works
 
-When a new record arrives, Deltapack compares it against the last `window` records. It records pointers to the unchanged prefix and suffix of the best matching base, then compresses the edited middle into a single Zstandard frame referencing the old middle (so content that shifted position is still deduplicated). Records with no useful base are stored whole. To keep random-access reads fast, the writer starts a fresh base before any read chain would exceed 4,096 records or 1 GiB of reconstruction work.
+When a new record arrives, Deltapack matches it to the same session's previous record (by DPD1 base hash, OTLP trace IDs, or conversation prefix, falling back to a 16-record sliding window with at most 4 slow-path encodes). It records pointers to the unchanged prefix and suffix of the best matching base, then compresses only the new turn into a single Zstandard frame using the whole base as its reference (DPD1 v2, so content repeated from earlier in the conversation is still deduplicated). Stored records use compact DPK1 v3/v4 deltas that omit the redundant base hash while still verifying every rebuilt body by SHA-256. Records with no useful base are stored whole. To keep random-access reads fast, the writer starts a fresh base before any read chain would exceed 64 records or 1 GiB of reconstruction work, and `Reader::scan` drops each base as soon as its last dependent is rebuilt.
 
 ## The same codec on the wire: DPD1
 
-The same delta that shrinks logs on disk can shrink requests over the network. Agents that re-upload multi-megabyte conversations on every turn can send each call as a delta against the previous one; `deltapack server` rebuilds the exact request body before forwarding it to the provider. A 6 MiB request adding one turn crosses the wire in 141 bytes. `deltapack client` and `deltapack server` add this with no code changes, or you can embed the Rust library directly. Full details in [docs/dpd1.md](docs/dpd1.md).
+The same delta that shrinks logs on disk can shrink requests over the network. Agents that re-upload multi-megabyte conversations on every turn can send each call as a delta against the previous one; `deltapack server` rebuilds the exact request body before forwarding it to the provider. A 6 MiB request adding one turn crosses the wire in 141 bytes. `deltapack client` and `deltapack server` add this with no code changes (negotiating DPD1 v2 automatically via `dpd1-version: 2`), or you can embed the Rust library directly. Full details in [docs/dpd1.md](docs/dpd1.md).
 
 ## Proxy reference
 
@@ -448,7 +448,7 @@ The same delta that shrinks logs on disk can shrink requests over the network. A
 | `--scope-header` | `DELTAPACK_SCOPE_HEADERS` | `authorization,x-api-key` | The headers that identify a tenant. Bases never cross them. |
 | `--metrics` | `DELTAPACK_METRICS` | off | Prometheus text at `http://<addr>/metrics`, on its own port. |
 | `--record-dir` | `DELTAPACK_RECORD_DIR` | off | Store every request body forwarded in a new DPK1 file here. Requests are then buffered (up to `--max-body`). |
-| `--record-window` | `DELTAPACK_RECORD_WINDOW` | 16 | Records a new one may delta against: about one per conversation in flight. |
+| `--record-window` | `DELTAPACK_RECORD_WINDOW` | 4096 | Max records back a new one may delta against (keyed by session; unkeyed scans the last 16). |
 | `--rotate-bytes` | `DELTAPACK_ROTATE_BYTES` | 1 GiB | Start a new file once one reaches this size. |
 | `--keep-bytes` | `DELTAPACK_KEEP_BYTES` | off | Delete the oldest closed files while the directory holds more than this. |
 | `--keep-days` | `DELTAPACK_KEEP_DAYS` | off | Delete closed files last written more than this many days ago (checked at start, at each new file, and hourly). |
@@ -467,7 +467,7 @@ The same delta that shrinks logs on disk can shrink requests over the network. A
 | `--record-dir` | `DELTAPACK_RECORD_DIR` | (required) | The new DPK1 file goes here. |
 | `--forward` | `DELTAPACK_FORWARD` | none | The backend each request is sent on to: as received, or a gRPC Export as OTLP/HTTP protobuf. Without one, each is acknowledged. |
 | `--listen` | `DELTAPACK_LISTEN` | `127.0.0.1:4318,127.0.0.1:4317` | Where to listen; each address takes OTLP/HTTP and OTLP/gRPC. On loopback: whoever reaches it can fill the disk. In a container, `0.0.0.0:4318,0.0.0.0:4317` on a private network. |
-| `--record-window` | `DELTAPACK_RECORD_WINDOW` | 16 | Records a new one may delta against: about one per trace or exporter interleaved. |
+| `--record-window` | `DELTAPACK_RECORD_WINDOW` | 4096 | Max records back a new one may delta against (keyed by trace id; unkeyed scans the last 16). |
 | `--rotate-bytes` | `DELTAPACK_ROTATE_BYTES` | 1 GiB | Start a new file once one reaches this size. Every file reads on its own. |
 | `--keep-bytes` | `DELTAPACK_KEEP_BYTES` | off | Delete the oldest closed files while the directory holds more than this. |
 | `--keep-days` | `DELTAPACK_KEEP_DAYS` | off | Delete closed files last written more than this many days ago (checked at start, at each new file, and hourly). |
@@ -510,7 +510,7 @@ deltas on.
 
 **Can I redact prompts before they are stored?** Not inside Deltapack: storing the exact request bytes is what makes replay lossless. Redact upstream where the spans are emitted (most OTel instrumentations expose a capture hook), or restrict access to the `.dpk` files just as you would for raw request logs.
 
-**Can the files be encrypted at rest?** Yes. Pass `--key-file` to seal every record's body with ChaCha20-Poly1305 ([SPEC.md](SPEC.md#sealed-files-version-2)), or `--key-dir` to give each tenant its own key so deleting a tenant's key renders their records unreadable everywhere (including backups). Read sealed files with `deltapack log --key-file KEY …` or `deltapack.Reader(path, key=…)`. Record metadata remains unencrypted for indexing.
+**Can the files be encrypted at rest?** Yes. Pass `--key-file` to seal every record's body with ChaCha20-Poly1305 ([SPEC.md](SPEC.md#sealed-files-versions-2-and-4)), or `--key-dir` to give each tenant its own key so deleting a tenant's key renders their records unreadable everywhere (including backups). Read sealed files with `deltapack log --key-file KEY …` or `deltapack.Reader(path, key=…)`. Record metadata remains unencrypted for indexing.
 
 **My observability backend already compresses data. Why add Deltapack?** Column stores and general-purpose compressors only see one block at a time, so previous turns of a prompt usually sit in a different block. In our end-to-end benchmark above, Langfuse stored 31.6 MiB in ClickHouse (`ZSTD(3)`) plus 356 MB of raw events in S3 for the exact same traces Deltapack kept in 3.26 MB. Keep your backend for search and dashboards, and use Deltapack for the full prompt archive.
 
@@ -520,7 +520,7 @@ deltas on.
 
 ## Status
 
-**0.1.** The wire and file formats are version 1 and stable across 0.x. The Rust library, both proxies, `collect`, Python DPK1 bindings, Go reader/writer + OTel Collector exporter, and TypeScript reader are complete and tested. Not built yet: DPD1 client bindings outside Rust, and a shared base store across multiple `deltapack server` replicas (use sticky routing; see [Deploying](docs/dpd1.md#deploying)).
+**0.1.** The wire format (DPD1 v1 and v2) and file format (DPK1 v1–v4, all readable across versions) are stable across 0.x. The Rust library, both proxies, `collect`, Python DPK1 bindings, Go reader/writer + OTel Collector exporter, and TypeScript reader are complete and tested. Not built yet: DPD1 client bindings outside Rust, and a shared base store across multiple `deltapack server` replicas (use sticky routing; see [Deploying](docs/dpd1.md#deploying)).
 
 ## Development
 

@@ -16,6 +16,7 @@
 
 use std::collections::VecDeque;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use bytes::Bytes;
 
@@ -28,6 +29,7 @@ use crate::{ENCODING, KEEP};
 pub struct Client {
     bases: Mutex<VecDeque<(Hash, Bytes)>>,
     max_bases: usize,
+    server_v2: AtomicBool,
 }
 
 /// A request body ready to send: in full, or as a delta when that is smaller.
@@ -42,17 +44,21 @@ impl Client {
     /// `max_bases` bounds the memory (that many bodies) and the encoder's scan per request. One
     /// conversation needs 1; a proxy multiplexing several needs about one per live conversation.
     pub fn new(max_bases: usize) -> Self {
-        Client { bases: Mutex::default(), max_bases }
+        Client { bases: Mutex::default(), max_bases, server_v2: AtomicBool::new(false) }
     }
 
     pub fn prepare(&self, body: Bytes) -> Prepared {
         let target = codec::hash(&body);
+        let v2 = self.server_v2.load(Ordering::Relaxed);
         // a clone of each base (refcounted, no copy), so the scan runs outside the lock
         let bases: Vec<(Hash, Bytes)> = self.lock().iter().cloned().collect();
         let delta = bases
             .iter()
             .max_by_key(|(_, base)| codec::shared(base, &body))
-            .map(|(hash, base)| codec::encode(base, hash, &body, &target))
+            .map(|(hash, base)| match v2 {
+                true => codec::encode(base, hash, &body, &target),
+                false => codec::encode_v1(base, hash, &body, &target),
+            })
             .filter(|delta| delta.len() < body.len());
         Prepared { body, target, delta }
     }
@@ -66,6 +72,12 @@ impl Client {
         bases.retain(|(hash, _)| *hash != request.target);
         bases.push_front((request.target, request.body.clone()));
         bases.truncate(self.max_bases);
+    }
+
+    /// Records the server's `dpd1-version` response header: sends version-2 deltas once the server
+    /// has advertised `2`, and version 1 otherwise.
+    pub fn confirm_version(&self, version: Option<&str>) {
+        self.server_v2.store(version == Some("2"), Ordering::Relaxed);
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, VecDeque<(Hash, Bytes)>> {
@@ -213,5 +225,21 @@ mod tests {
         kept(&c, conversation("a", 1));
         let p = c.prepare(Bytes::from_static(b"tiny"));
         assert!(!p.is_delta(), "a delta would be larger than these 4 bytes");
+    }
+
+    #[test]
+    fn sends_v1_until_server_advertises_v2_and_downgrades_when_absent() {
+        let c = Client::new(4);
+        kept(&c, conversation("a", 1));
+        let p1 = c.prepare(conversation("a", 2));
+        assert!(p1.is_delta());
+        assert_eq!(p1.wire_body()[4], 1, "defaults to v1 before server advertises v2");
+        c.confirm_version(Some("2"));
+        let p2 = c.prepare(conversation("a", 2));
+        assert!(p2.is_delta());
+        assert_eq!(p2.wire_body()[4], 2, "uses v2 after dpd1-version: 2");
+        c.confirm_version(None);
+        let p3 = c.prepare(conversation("a", 2));
+        assert_eq!(p3.wire_body()[4], 1, "falls back to v1 when server omits dpd1-version");
     }
 }

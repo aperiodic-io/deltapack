@@ -16,11 +16,12 @@ import (
 
 const (
 	fileMagic = "DPK1"
-	// version 1: records in the clear; version 2: sealed (SPEC.md §7, "Sealed files")
-	plain, sealedVersion = 1, 2
+	// versions 1/2: full DPD1 deltas (unsealed/sealed); 3/4: compact deltas without base hash (unsealed/sealed)
+	plainV1, sealedV2, compactV3, sealedCompactV4 = 1, 2, 3, 4
 	// a writer starts again with a whole record once a chain would rebuild this many records or bytes
-	maxDepth      = 4096
-	maxChainBytes = 1 << 30
+	maxDepth         = 64
+	maxChainBytes    = 1 << 30
+	maxFallbackTries = 4
 )
 
 // ErrNotSealed: a reader given a key refuses a file written without one, which could have
@@ -40,6 +41,7 @@ type Record struct {
 type Reader struct {
 	src     io.ReaderAt
 	window  uint64
+	compact bool
 	maxBody uint64
 	records []Record
 	// Truncated: the file ends inside a record (its writer stopped mid-write); the records before
@@ -82,13 +84,22 @@ func Open(src io.ReaderAt, size int64, maxBody int) (*Reader, error) {
 		return nil, fmt.Errorf("%w: not a DPK1 file", ErrMalformed)
 	}
 	r := &Reader{src: src, maxBody: uint64(maxBody)}
-	if head[4] != plain && head[4] != sealedVersion {
+	var sealed bool
+	switch head[4] {
+	case plainV1:
+	case sealedV2:
+		sealed = true
+	case compactV3:
+		r.compact = true
+	case sealedCompactV4:
+		r.compact, sealed = true, true
+	default:
 		return nil, fmt.Errorf("%w: DPK1 version %d", ErrUnsupportedVersion, head[4])
 	}
 	if r.window, err = varint(); err != nil {
 		return nil, fmt.Errorf("%w: truncated header", ErrMalformed)
 	}
-	if head[4] == sealedVersion {
+	if sealed {
 		if r.salt, err = read(16); err != nil {
 			return nil, fmt.Errorf("%w: truncated header", ErrMalformed)
 		}
@@ -222,12 +233,20 @@ func (r *Reader) rebuild(i int, base []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	h, frame, err := parseDelta(delta, r.maxBody)
+	var (
+		h     header
+		frame []byte
+	)
+	if r.compact {
+		h, frame, err = parseCompact(delta, r.maxBody)
+	} else {
+		h, frame, err = parseDelta(delta, r.maxBody)
+		if err == nil && sha256.Sum256(base) != h.base {
+			return nil, fmt.Errorf("record %d: %w: its base is not the body it names", i, ErrCorrupt)
+		}
+	}
 	if err != nil {
 		return nil, fmt.Errorf("record %d: %w", i, err)
-	}
-	if sha256.Sum256(base) != h.base {
-		return nil, fmt.Errorf("record %d: %w: its base is not the body it names", i, ErrCorrupt)
 	}
 	body, err := apply(base, h, frame)
 	if err != nil {
@@ -256,14 +275,24 @@ func (r *Reader) Get(i int) ([]byte, error) {
 	return body, nil
 }
 
-// Scan calls f with every record and its body, in order, each rebuilt once (it holds the last
-// window bodies, not the file).
+// Scan calls f with every record and its body, in order, each rebuilt once (it holds only bodies
+// still needed by later records, not the whole window or file).
 func (r *Reader) Scan(f func(i int, rec Record, body []byte) error) error {
-	var recent [][]byte // grown as read: the header's window is not trusted for an allocation
+	lastUse := make([]int, len(r.records))
+	for i, rec := range r.records {
+		if rec.Back > 0 {
+			lastUse[i-int(rec.Back)] = i
+		}
+	}
+	live := map[int][]byte{}
 	for i, rec := range r.records {
 		var base []byte
 		if rec.Back > 0 {
-			base = recent[len(recent)-int(rec.Back)]
+			baseIdx := i - int(rec.Back)
+			base = live[baseIdx]
+			if lastUse[baseIdx] == i {
+				delete(live, baseIdx)
+			}
 		}
 		body, err := r.rebuild(i, base)
 		if err != nil {
@@ -272,9 +301,8 @@ func (r *Reader) Scan(f func(i int, rec Record, body []byte) error) error {
 		if err := f(i, rec, body); err != nil {
 			return err
 		}
-		recent = append(recent, body)
-		if uint64(len(recent)) > r.window {
-			recent = recent[1:]
+		if lastUse[i] > i {
+			live[i] = body
 		}
 	}
 	return nil
@@ -282,13 +310,12 @@ func (r *Reader) Scan(f func(i int, rec Record, body []byte) error) error {
 
 type recent struct {
 	index        uint64
-	hash         [32]byte
 	body         []byte
 	depth, chain int
 }
 
-// Writer appends records to a new DPK1 file (version 1, not sealed), each a delta against the
-// one of the last window records it shares most with, as the reference writer chooses.
+// Writer appends records to a new DPK1 file (version 3, compact, not sealed), each a delta against
+// the one of the last window records it shares most with, as the reference writer chooses.
 type Writer struct {
 	out    *bufio.Writer
 	window int
@@ -303,7 +330,7 @@ func NewWriter(w io.Writer, window int) (*Writer, error) {
 		return nil, errors.New("window is at least 1")
 	}
 	out := bufio.NewWriter(w)
-	head := appendVarint([]byte{'D', 'P', 'K', '1', plain}, uint64(window))
+	head := appendVarint([]byte{'D', 'P', 'K', '1', compactV3}, uint64(window))
 	if _, err := out.Write(head); err != nil {
 		return nil, err
 	}
@@ -321,34 +348,39 @@ func (w *Writer) Append(meta, body []byte) (uint64, error) {
 	hash := sha256.Sum256(body)
 	encode := func(b *recent) encoded {
 		if b == nil {
-			return encoded{delta: encodeHashed(nil, sha256.Sum256(nil), body, hash)}
+			return encoded{delta: encodeCompact(nil, body, hash)}
 		}
-		return encoded{w.next - b.index, b.depth + 1, b.chain, encodeHashed(b.body, b.hash, body, hash)}
+		return encoded{w.next - b.index, b.depth + 1, b.chain, encodeCompact(b.body, body, hash)}
 	}
-	var bases []*recent
-	for k := range w.recent {
-		if b := &w.recent[k]; b.depth+1 < maxDepth && b.chain+len(body) <= maxChainBytes {
-			bases = append(bases, b)
-		}
+	fits := func(b *recent) bool {
+		return b.depth+1 < maxDepth && b.chain+len(body) <= maxChainBytes
 	}
 	var best *recent
 	bestShared := -1
-	for _, b := range bases {
+	for k := range w.recent {
+		b := &w.recent[k]
 		if s := shared(b.body, body); s >= bestShared {
 			best, bestShared = b, s
 		}
 	}
 	var e encoded
 	if best != nil && bestShared*2 >= len(body) {
-		// a re-sent context shares most of its bytes at the edges: that base, one encode
-		e = encode(best)
+		if fits(best) {
+			e = encode(best)
+		} else {
+			e = encode(nil)
+		}
 	} else {
-		// otherwise the bases newest first: the first that makes the record under 1/64 of its
-		// size, else the smallest, or the record whole if that is no larger
 		var smallest *encoded
 		found := false
-		for k := len(bases) - 1; k >= 0; k-- {
-			t := encode(bases[k])
+		tried := 0
+		for k := len(w.recent) - 1; k >= 0 && tried < maxFallbackTries; k-- {
+			b := &w.recent[k]
+			if !fits(b) {
+				continue
+			}
+			t := encode(b)
+			tried++
 			if len(t.delta)*64 <= len(body) {
 				e, found = t, true
 				break
@@ -376,7 +408,7 @@ func (w *Writer) Append(meta, body []byte) (uint64, error) {
 	}
 	index := w.next
 	w.next++
-	w.recent = append(w.recent, recent{index, hash, append([]byte(nil), body...), e.depth, e.chain + len(body)})
+	w.recent = append(w.recent, recent{index, append([]byte(nil), body...), e.depth, e.chain + len(body)})
 	if len(w.recent) > w.window {
 		w.recent = w.recent[1:]
 	}
