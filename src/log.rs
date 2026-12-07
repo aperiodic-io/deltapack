@@ -1303,9 +1303,12 @@ mod tests {
         let a1 =
             br#"{"model":"claude","system":"be helpful","messages" : [ {"role":"user","content":"fix } \"parser\""}]}"#;
         let a2 = br#"{"model":"claude","system":"be helpful","messages" : [ {"role":"user","content":"fix } \"parser\""},{"role":"assistant","content":"ok"}]}"#;
+        let a3 =
+            br#"{"model":"claude","system":"be helpful","messages" : [ {"role":"user","content":"fix } \"lexer\""}]}"#;
         let b1 = br#"{"model":"claude","system":"be helpful","messages" : [ {"role":"user","content":"fix lexer"}]}"#;
         assert_eq!(session_prefix_key(a1), session_prefix_key(a2));
         assert!(session_prefix_key(a1).is_some());
+        assert_ne!(session_prefix_key(a1), session_prefix_key(a3), "differs after embedded brace in string");
         assert_ne!(session_prefix_key(a1), session_prefix_key(b1));
         // OpenAI style: system or developer message first, then user message
         let o1 = br#"{"model":"gpt-4o","messages":[{"role":"system","content":"be helpful"},{"role":"user","content":"one"}]}"#;
