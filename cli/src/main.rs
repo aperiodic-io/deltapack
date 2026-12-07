@@ -21,9 +21,9 @@ use bytes::Bytes;
 use clap::{Parser, Subcommand};
 use deltapack::client::Client;
 use deltapack::log;
-use deltapack::server::{Config, Dpd1Layer, InnerBody, Stats};
+use deltapack::server::{BaseHash, Config, Dpd1Layer, InnerBody, Stats};
 use deltapack::store::Store;
-use deltapack::{ERROR, KEPT};
+use deltapack::{ERROR, KEPT, VERSION};
 use deltapack::{show, split};
 use http::header::{self, HeaderMap, HeaderName};
 use http::{Request, Response, StatusCode};
@@ -77,8 +77,8 @@ enum Mode {
         /// in a new DPK1 file in this directory; read it with `deltapack log`.
         #[arg(long, env = "DELTAPACK_RECORD_DIR")]
         record_dir: Option<PathBuf>,
-        /// Records a new one may delta against: about one per conversation in flight.
-        #[arg(long, env = "DELTAPACK_RECORD_WINDOW", default_value_t = 16)]
+        /// Records a new one may delta against (keyed by session; unkeyed scans the last 16).
+        #[arg(long, env = "DELTAPACK_RECORD_WINDOW", default_value_t = 4096)]
         record_window: usize,
         /// Start a new DPK1 file once one reaches this size; every file reads on its own.
         #[arg(long, env = "DELTAPACK_ROTATE_BYTES", default_value_t = 1 << 30)]
@@ -108,8 +108,8 @@ enum Mode {
         /// https://cloud.langfuse.com/api/public/otel. Without one, each request is answered 200.
         #[arg(long, env = "DELTAPACK_FORWARD")]
         forward: Option<reqwest::Url>,
-        /// Records a new one may delta against: about one per trace or exporter interleaved.
-        #[arg(long, env = "DELTAPACK_RECORD_WINDOW", default_value_t = 16)]
+        /// Records a new one may delta against (keyed by trace id; unkeyed scans the last 16).
+        #[arg(long, env = "DELTAPACK_RECORD_WINDOW", default_value_t = 4096)]
         record_window: usize,
         /// Start a new DPK1 file once one reaches this size; every file reads on its own.
         #[arg(long, env = "DELTAPACK_ROTATE_BYTES", default_value_t = 1 << 30)]
@@ -851,8 +851,18 @@ impl Recording {
     /// may leave a part of a record at the end of the file: readers keep the records before it, and
     /// the next record goes to a new file.
     fn append(&mut self, meta: &[u8], body: Bytes) -> io::Result<()> {
+        self.append_keyed(meta, body, None, &[])
+    }
+
+    fn append_keyed(
+        &mut self,
+        meta: &[u8],
+        body: Bytes,
+        base_hint: Option<&deltapack::codec::Hash>,
+        keys: &[&[u8]],
+    ) -> io::Result<()> {
         let n = body.len() as u64;
-        let appended = self.writer.append(meta, body).and_then(|_| self.writer.flush());
+        let appended = self.writer.append_keyed(meta, body, base_hint, keys).and_then(|_| self.writer.flush());
         if let Err(e) = appended {
             tracing::error!(error = %e, path = %self.path.display(), "recording failed; forwarding the request unrecorded");
             self.failures += 1;
@@ -1199,22 +1209,43 @@ mod websocket {
 /// meta is the time, method, path, content type and the encoding `body` is still in; for an OTLP
 /// trace or log export, then its trace ids (`show::trace_ids`).
 // ponytail: one writer behind a lock; a writer per shard if recording limits throughput
+/// Session keys for a recorded body: OTLP trace ids when present, else the plain JSON request's
+/// conversation prefix (when not already keyed by a DPD1 base hash and not still encoded).
+fn record_keys(ids: Option<&str>, has_base_hint: bool, encoding: &str, body: &[u8]) -> Vec<Vec<u8>> {
+    if let Some(ids) = ids {
+        if ids != "-" && ids != "?" {
+            return ids.split(',').map(|id| id.as_bytes().to_vec()).collect();
+        }
+        return Vec::new();
+    }
+    if !has_base_hint
+        && encoding == "-"
+        && let Some(key) = log::session_prefix_key(body)
+    {
+        return vec![key.to_vec()];
+    }
+    Vec::new()
+}
+
 async fn store(record: &Recorder, parts: &http::request::Parts, encoding: &str, body: Bytes) {
     let path = parts.uri.path_and_query().map_or("/", |p| p.as_str());
     let ct = parts.headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(|v| v.replace(' ', ""));
     let mut meta = format!("{} {} {path} {} {encoding}", unix_ms(), parts.method, ct.as_deref().unwrap_or("-"));
     let signal = show::signal(path);
+    let base_hint = parts.extensions.get::<BaseHash>().map(|b| b.0);
     let encoding = encoding.to_owned();
     let record = record.clone();
     // a failed write is logged and counted where it happens; it never stops the request
     let append = move || {
-        // an OTLP batch's trace ids, so `log show --trace` skips the batches of other traces
-        if let Some(signal) = signal {
-            // a body still in a coding deltapack cannot decode is not read: its ids are unknown
-            let ids = if encoding == "-" { show::trace_ids(signal, &body) } else { "?".into() };
+        // an OTLP batch's trace ids, so `log show --trace` skips the batches of other traces,
+        // and the writer keys each export by its traces
+        let ids = signal.map(|s| if encoding == "-" { show::trace_ids(s, &body) } else { "?".into() });
+        if let Some(ids) = &ids {
             meta = format!("{meta} {ids}");
         }
-        lock(&record).append(meta.as_bytes(), body)
+        let owned_keys = record_keys(ids.as_deref(), base_hint.is_some(), &encoding, &body);
+        let key_refs: Vec<&[u8]> = owned_keys.iter().map(Vec::as_slice).collect();
+        lock(&record).append_keyed(meta.as_bytes(), body, base_hint.as_ref(), &key_refs)
     };
     if let Err(e) = tokio::task::spawn_blocking(append).await {
         tracing::error!(error = %e, "recording panicked; forwarding the request unrecorded");
@@ -1687,8 +1718,14 @@ impl ClientProxy {
         } else if prepared.is_delta() {
             self.stats.deltas.fetch_add(1, Ordering::Relaxed);
         }
-        self.client.confirm(&prepared, response.headers().get(KEPT).and_then(|v| v.to_str().ok()));
+        let kept = response.headers().get(KEPT).and_then(|v| v.to_str().ok());
+        let version = response.headers().get(VERSION).and_then(|v| v.to_str().ok());
+        if kept.is_some() {
+            self.client.confirm_version(version);
+        }
+        self.client.confirm(&prepared, kept);
         response.headers_mut().remove(KEPT);
+        response.headers_mut().remove(VERSION);
         self.stats.requests.fetch_add(1, Ordering::Relaxed);
         self.stats.body_bytes.fetch_add(prepared.body().len() as u64, Ordering::Relaxed);
         self.stats.wire_bytes.fetch_add(wire_bytes as u64, Ordering::Relaxed);
@@ -2496,5 +2533,16 @@ mod tests {
         let mut left: Vec<&str> = h.keys().map(|k| k.as_str()).collect();
         left.sort();
         assert_eq!(left, ["authorization", "content-type"]);
+    }
+
+    #[test]
+    fn record_keys_selects_trace_ids_or_plain_request_prefix() {
+        let json = br#"{"messages":[{"role":"user","content":"hi"}]}"#;
+        assert_eq!(record_keys(Some("aaa,bbb"), false, "-", json), vec![b"aaa".to_vec(), b"bbb".to_vec()]);
+        assert!(record_keys(Some("-"), false, "-", json).is_empty());
+        assert!(record_keys(Some("?"), false, "-", json).is_empty());
+        assert_eq!(record_keys(None, false, "-", json), vec![log::session_prefix_key(json).unwrap().to_vec()]);
+        assert!(record_keys(None, true, "-", json).is_empty(), "DPD1 base_hint already names the base");
+        assert!(record_keys(None, false, "lz4", json).is_empty(), "still-encoded body is not parsed");
     }
 }

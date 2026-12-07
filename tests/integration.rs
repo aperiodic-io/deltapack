@@ -19,9 +19,11 @@ use tower_service::Service;
 
 type BoxFuture<T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send>>;
 
+type Seen = (HeaderMap, Bytes, Option<deltapack::server::BaseHash>);
+
 /// The inner service: records what it was given, answers 200.
 #[derive(Clone, Default)]
-struct Upstream(Arc<Mutex<Vec<(HeaderMap, Bytes)>>>);
+struct Upstream(Arc<Mutex<Vec<Seen>>>);
 
 impl<B> Service<Request<InnerBody<B>>> for Upstream
 where
@@ -40,8 +42,9 @@ where
         let seen = self.0.clone();
         Box::pin(async move {
             let (parts, body) = request.into_parts();
+            let base_hash = parts.extensions.get::<deltapack::server::BaseHash>().copied();
             let body = body.collect().await.unwrap().to_bytes();
-            seen.lock().unwrap().push((parts.headers, body));
+            seen.lock().unwrap().push((parts.headers, body, base_hash));
             Ok(Response::new(Full::new(Bytes::from_static(b"ok"))))
         })
     }
@@ -85,6 +88,7 @@ async fn a_plain_request_passes_through_untouched_and_unkept() {
     let seen = up.0.lock().unwrap();
     assert_eq!(seen[0].1, "hello");
     assert_eq!(seen[0].0["x-other"], "1");
+    assert_eq!(seen[0].2, None);
     assert_eq!(store.bytes(), 0);
 }
 
@@ -93,9 +97,11 @@ async fn a_kept_request_is_answered_with_its_hash_and_forwarded_without_dpd1_hea
     let (mut s, up, store, _) = server(1 << 20);
     let r = send(&mut s, request(b"hello", &[(KEEP, "?1")])).await;
     assert_eq!(header(&r, KEPT), Some(hex(&codec::hash(b"hello")).as_str()));
+    assert_eq!(header(&r, deltapack::VERSION), Some("2"));
     let seen = up.0.lock().unwrap();
     assert_eq!(seen[0].1, "hello");
     assert!(!seen[0].0.contains_key(KEEP));
+    assert_eq!(seen[0].2, None);
     assert_eq!(store.bytes(), 5);
 }
 
@@ -106,16 +112,25 @@ async fn a_delta_reaches_the_inner_service_as_the_body_the_client_built() {
     for n in 1..6 {
         let p = client.prepare(Bytes::from(turn(n)));
         assert_eq!(p.is_delta(), n > 1);
+        if n > 1 {
+            assert_eq!(p.wire_body()[4], 2, "upgraded to v2 after first response");
+        }
         let r = send(&mut s, request(p.wire_body(), &p.headers())).await;
         assert_eq!(r.status(), 200, "{:?}", header(&r, ERROR));
         client.confirm(&p, header(&r, KEPT));
+        client.confirm_version(header(&r, deltapack::VERSION));
     }
     let seen = up.0.lock().unwrap();
-    for (n, (headers, body)) in seen.iter().enumerate() {
+    for (n, (headers, body, base_hash)) in seen.iter().enumerate() {
         assert_eq!(body.as_ref(), turn(n + 1));
         assert_eq!(headers[CONTENT_LENGTH], body.len().to_string());
         assert!(!headers.contains_key(CONTENT_ENCODING) && !headers.contains_key(KEEP));
         assert_eq!(headers["authorization"], "Bearer k1");
+        if n == 0 {
+            assert_eq!(*base_hash, None);
+        } else {
+            assert_eq!(*base_hash, Some(deltapack::server::BaseHash(codec::hash(&turn(n)))));
+        }
     }
     assert_eq!(stats.deltas.load(Ordering::Relaxed), 4);
     assert!(stats.delta_bytes.load(Ordering::Relaxed) * 50 < stats.rebuilt_bytes.load(Ordering::Relaxed));

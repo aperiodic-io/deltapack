@@ -300,13 +300,28 @@ func TestAHeaderWindowIsNotTrustedForAnAllocation(t *testing.T) {
 	w.Append(nil, []byte("one"))
 	w.Flush()
 	data := buf.Bytes()
-	huge := append(appendVarint([]byte("DPK1\x01"), 1<<62), data[6:]...) // the window, replaced
+	huge := append(appendVarint([]byte("DPK1\x03"), 1<<62), data[6:]...) // the window, replaced
 	r, err := Open(bytes.NewReader(huge), int64(len(huge)), 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := r.Scan(func(int, Record, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAConversationWritesAWholeRecordAtMostEvery64(t *testing.T) {
+	var bodies [][]byte
+	for i := range 200 {
+		bodies = append(bodies, fmt.Appendf(nil, "prefix %s", strings.Repeat("x", i+1)))
+	}
+	path := filepath.Join(t.TempDir(), "chain.dpk")
+	write(t, path, 16, bodies)
+	r := open(t, path)
+	for _, idx := range []int{0, 64, 128, 192} {
+		if r.Records()[idx].Back != 0 {
+			t.Fatalf("record %d back=%d, want 0", idx, r.Records()[idx].Back)
+		}
 	}
 }
 

@@ -16,11 +16,16 @@ use zstd_safe::{CCtx, CParameter, DCtx, DParameter};
 pub type Hash = [u8; 32];
 
 const MAGIC: &[u8; 4] = b"DPD1";
-const VERSION: u8 = 1;
+const VERSION_1: u8 = 1;
+const VERSION_2: u8 = 2;
 const HEADER_LEN: usize = 4 + 1 + 32 + 32;
+const COMPACT_HEADER_LEN: usize = 1 + 32;
 const LEVEL: i32 = 3;
 /// 128 MiB: the window that covers a 64 MiB base and a 64 MiB literal; the decoder refuses larger ones.
 const MAX_WINDOW_LOG: u32 = 27;
+const MAX_WINDOW: usize = 1 << MAX_WINDOW_LOG;
+/// Level 3 indexes about the last MiB of a prefix without LDM; turning LDM on only past it keeps small frames fast.
+const LDM_THRESHOLD: usize = 1 << 20;
 
 pub fn hash(body: &[u8]) -> Hash {
     Sha256::digest(body).into()
@@ -65,6 +70,7 @@ impl std::error::Error for Error {}
 /// The fixed part of a delta body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Header {
+    pub version: u8,
     pub base: Hash,
     pub target: Hash,
     pub prefix: usize,
@@ -72,23 +78,62 @@ pub struct Header {
     pub target_len: usize,
 }
 
-/// Encodes `target` as an edit of `base`.
+/// Encodes `target` as a DPD1 version-2 edit of `base` (whole base as zstd reference), falling back
+/// to version 1 when `base.len() + literal.len()` exceeds the 128 MiB window cap.
 pub fn encode(base: &[u8], base_hash: &Hash, target: &[u8], target_hash: &Hash) -> Vec<u8> {
-    let prefix = common_prefix(base, target);
-    let suffix = common_suffix(&base[prefix..], &target[prefix..]);
-    let reference = &base[prefix..base.len() - suffix];
-    let literal = &target[prefix..target.len() - suffix];
+    encode_wire(true, base, base_hash, target, target_hash)
+}
 
+/// Encodes `target` as a DPD1 version-1 edit of `base` (base's middle as zstd reference), for a
+/// server that has not advertised `dpd1-version: 2`.
+pub fn encode_v1(base: &[u8], base_hash: &Hash, target: &[u8], target_hash: &Hash) -> Vec<u8> {
+    encode_wire(false, base, base_hash, target, target_hash)
+}
+
+/// Encodes `target` as a compact delta (DPK1 versions 3 and 4): omits the `"DPD1"` magic and the
+/// 32-byte base hash because the log reader knows the base by position and already verified it.
+pub(crate) fn encode_compact(base: &[u8], target: &[u8], target_hash: &Hash) -> Vec<u8> {
+    let (version, prefix, suffix, reference, literal) = split(true, base, target);
+    let mut out = Vec::with_capacity(COMPACT_HEADER_LEN + 30 + zstd_safe::compress_bound(literal.len()));
+    out.push(version);
+    out.extend_from_slice(target_hash);
+    write_tail(&mut out, prefix, suffix, target.len(), reference, literal);
+    out
+}
+
+fn encode_wire(allow_v2: bool, base: &[u8], base_hash: &Hash, target: &[u8], target_hash: &Hash) -> Vec<u8> {
+    let (version, prefix, suffix, reference, literal) = split(allow_v2, base, target);
     let mut out = Vec::with_capacity(HEADER_LEN + 30 + zstd_safe::compress_bound(literal.len()));
     out.extend_from_slice(MAGIC);
-    out.push(VERSION);
+    out.push(version);
     out.extend_from_slice(base_hash);
     out.extend_from_slice(target_hash);
-    for v in [prefix, suffix, target.len()] {
-        write_varint(&mut out, v as u64);
-    }
-    compress(reference, literal, &mut out);
+    write_tail(&mut out, prefix, suffix, target.len(), reference, literal);
     out
+}
+
+fn pick_version(allow_v2: bool, base_len: usize, literal_len: usize) -> u8 {
+    if allow_v2 && base_len.saturating_add(literal_len) <= MAX_WINDOW { VERSION_2 } else { VERSION_1 }
+}
+
+fn use_ldm(span: usize) -> bool {
+    span > LDM_THRESHOLD
+}
+
+fn split<'a>(allow_v2: bool, base: &'a [u8], target: &'a [u8]) -> (u8, usize, usize, &'a [u8], &'a [u8]) {
+    let prefix = common_prefix(base, target);
+    let suffix = common_suffix(&base[prefix..], &target[prefix..]);
+    let literal = &target[prefix..target.len() - suffix];
+    let version = pick_version(allow_v2, base.len(), literal.len());
+    let reference = if version == VERSION_2 { base } else { &base[prefix..base.len() - suffix] };
+    (version, prefix, suffix, reference, literal)
+}
+
+fn write_tail(out: &mut Vec<u8>, prefix: usize, suffix: usize, target_len: usize, reference: &[u8], literal: &[u8]) {
+    for v in [prefix, suffix, target_len] {
+        write_varint(out, v as u64);
+    }
+    compress(reference, literal, out);
 }
 
 fn compress(reference: &[u8], literal: &[u8], out: &mut Vec<u8>) {
@@ -99,7 +144,7 @@ fn compress(reference: &[u8], literal: &[u8], out: &mut Vec<u8>) {
     let setup = [
         CParameter::CompressionLevel(LEVEL),
         CParameter::WindowLog(window_log),
-        CParameter::EnableLongDistanceMatching(true),
+        CParameter::EnableLongDistanceMatching(use_ldm(span)),
         // the target's SHA-256 checks the whole rebuilt body
         CParameter::ChecksumFlag(false),
     ];
@@ -122,15 +167,37 @@ pub fn parse(delta: &[u8], max_len: usize) -> Result<(Header, &[u8]), Error> {
     if &delta[..4] != MAGIC {
         return Err(Error::Malformed("not a DPD1 body"));
     }
-    if delta[4] != VERSION {
-        return Err(Error::UnsupportedVersion(delta[4]));
+    let version = delta[4];
+    if version != VERSION_1 && version != VERSION_2 {
+        return Err(Error::UnsupportedVersion(version));
     }
     if delta.len() < HEADER_LEN {
         return Err(Error::Malformed("truncated header"));
     }
-    let mut pos = HEADER_LEN;
+    let base = delta[5..37].try_into().expect("32 bytes");
+    let target = delta[37..69].try_into().expect("32 bytes");
+    parse_tail(version, base, target, &delta[HEADER_LEN..], max_len)
+}
+
+/// Splits a compact delta (DPK1 versions 3 and 4) into its header and zstd frame.
+pub(crate) fn parse_compact(delta: &[u8], max_len: usize) -> Result<(Header, &[u8]), Error> {
+    let Some(&version) = delta.first() else {
+        return Err(Error::Malformed("truncated header"));
+    };
+    if version != VERSION_1 && version != VERSION_2 {
+        return Err(Error::UnsupportedVersion(version));
+    }
+    if delta.len() < COMPACT_HEADER_LEN {
+        return Err(Error::Malformed("truncated header"));
+    }
+    let target = delta[1..33].try_into().expect("32 bytes");
+    parse_tail(version, [0; 32], target, &delta[COMPACT_HEADER_LEN..], max_len)
+}
+
+fn parse_tail(version: u8, base: Hash, target: Hash, tail: &[u8], max_len: usize) -> Result<(Header, &[u8]), Error> {
+    let mut pos = 0;
     let mut next = || -> Result<u64, Error> {
-        let (v, n) = read_varint(&delta[pos..])?;
+        let (v, n) = read_varint(&tail[pos..])?;
         pos += n;
         Ok(v)
     };
@@ -143,20 +210,21 @@ pub fn parse(delta: &[u8], max_len: usize) -> Result<(Header, &[u8]), Error> {
         return Err(Error::Malformed("prefix and suffix exceed the target"));
     }
     let header = Header {
-        base: delta[5..37].try_into().expect("32 bytes"),
-        target: delta[37..69].try_into().expect("32 bytes"),
+        version,
+        base,
+        target,
         prefix: prefix as usize,
         suffix: suffix as usize,
         target_len: target_len as usize,
     };
-    Ok((header, &delta[pos..]))
+    Ok((header, &tail[pos..]))
 }
 
 /// Rebuilds the target from `base`, which must be the body `header.base` names.
 pub fn apply(base: &[u8], header: &Header, frame: &[u8]) -> Result<Vec<u8>, Error> {
-    let Header { prefix, suffix, .. } = *header;
+    let Header { version, prefix, suffix, .. } = *header;
     let literal_len = literal_len(header, base.len())?;
-    let reference = &base[prefix..base.len() - suffix];
+    let reference = if version == VERSION_2 { base } else { &base[prefix..base.len() - suffix] };
     let literal = decompress(reference, frame, literal_len)?;
     let target = splice(base, prefix, suffix, &literal);
     if hash(&target) != header.target {
@@ -304,10 +372,27 @@ mod proofs {
         let len: usize = kani::any_where(|&l: &usize| l <= bytes.len());
         let max_len: usize = kani::any();
         if let Ok((h, frame)) = parse(&bytes[..len], max_len) {
-            assert!(bytes[..4] == *MAGIC && bytes[4] == VERSION);
+            assert!(bytes[..4] == *MAGIC && (bytes[4] == VERSION_1 || bytes[4] == VERSION_2));
+            assert!(h.version == bytes[4]);
             assert!(h.target_len <= max_len);
             assert!(h.prefix + h.suffix <= h.target_len);
             assert!(frame.len() <= len - HEADER_LEN);
+        }
+    }
+
+    /// Any 36 bytes (a full compact header and room for its three varints), any size limit.
+    #[kani::proof]
+    #[kani::unwind(12)]
+    fn parse_compact_never_panics_and_accepts_only_a_header_that_fits() {
+        let bytes: [u8; COMPACT_HEADER_LEN + 3] = kani::any();
+        let len: usize = kani::any_where(|&l: &usize| l <= bytes.len());
+        let max_len: usize = kani::any();
+        if let Ok((h, frame)) = parse_compact(&bytes[..len], max_len) {
+            assert!(bytes[0] == VERSION_1 || bytes[0] == VERSION_2);
+            assert!(h.version == bytes[0]);
+            assert!(h.target_len <= max_len);
+            assert!(h.prefix + h.suffix <= h.target_len);
+            assert!(frame.len() <= len - COMPACT_HEADER_LEN);
         }
     }
 
@@ -330,6 +415,7 @@ mod proofs {
     #[kani::proof]
     fn literal_len_admits_only_edges_that_fit_the_base_and_the_target() {
         let h = Header {
+            version: kani::any(),
             base: [0; 32],
             target: [0; 32],
             prefix: kani::any(),
@@ -425,15 +511,58 @@ mod tests {
     }
 
     #[test]
+    fn v2_compresses_a_literal_that_repeats_earlier_content_in_the_base() {
+        // an 8 KiB uncompressible block in the base's prefix, repeated in the appended turn:
+        // v1 gives zstd only the base's middle (empty here), while v2 gives it the whole base
+        let block: String = (0..128u32).map(|i| crate::hex(&hash(&i.to_le_bytes()))).collect();
+        let base = format!(r#"{{"system":"{block}","messages":[{{"role":"user","content":"hi"}}]}}"#);
+        let target = format!(
+            r#"{{"system":"{block}","messages":[{{"role":"user","content":"hi"}},{{"role":"assistant","content":"{block}"}}]}}"#
+        );
+        let d_v1 = encode_v1(base.as_bytes(), &hash(base.as_bytes()), target.as_bytes(), &hash(target.as_bytes()));
+        let d_v2 = delta(base.as_bytes(), target.as_bytes());
+        assert_eq!(d_v1[4], 1);
+        assert_eq!(d_v2[4], 2);
+        assert_eq!(decode(base.as_bytes(), &d_v1).unwrap(), target.as_bytes());
+        assert_eq!(decode(base.as_bytes(), &d_v2).unwrap(), target.as_bytes());
+        assert!(d_v2.len() * 4 < d_v1.len(), "v2 {} bytes vs v1 {} bytes", d_v2.len(), d_v1.len());
+    }
+
+    #[test]
+    fn compact_delta_omits_magic_and_base_hash_and_round_trips() {
+        let (base, target) = (&b"hello world"[..], &b"hello brave world"[..]);
+        let full = delta(base, target);
+        let compact = encode_compact(base, target, &hash(target));
+        assert_eq!(compact.len() + 36, full.len(), "4-byte magic + 32-byte base hash omitted");
+        assert_eq!(compact[0], 2);
+        assert_eq!(compact[1..33], hash(target));
+        assert_eq!(&compact[33..36], &[6, 5, 17]);
+        let (h, frame) = parse_compact(&compact, 1 << 20).unwrap();
+        assert_eq!(apply(base, &h, frame).unwrap(), target);
+        assert_eq!(parse_compact(&compact[..32], 1 << 20).unwrap_err(), Error::Malformed("truncated header"));
+        assert_eq!(parse_compact(&compact[..33], 1 << 20).unwrap_err(), Error::Malformed("truncated varint"));
+        assert_eq!(parse_compact(b"\x07", 1 << 20).unwrap_err(), Error::UnsupportedVersion(7));
+        assert_eq!(parse_compact(&compact, 16).unwrap_err(), Error::TooLarge);
+        assert_eq!(pick_version(true, MAX_WINDOW, 0), VERSION_2);
+        assert_eq!(pick_version(true, MAX_WINDOW, 1), VERSION_1);
+        assert_eq!(pick_version(false, 10, 10), VERSION_1);
+        assert!(!use_ldm(1 << 20));
+        assert!(use_ldm((1 << 20) + 1));
+    }
+
+    #[test]
     fn the_wire_layout_is_the_spec() {
         let d = delta(b"hello world", b"hello brave world");
         assert_eq!(&d[..4], b"DPD1");
-        assert_eq!(d[4], 1);
+        assert_eq!(d[4], 2);
         assert_eq!(d[5..37], hash(b"hello world"));
         assert_eq!(d[37..69], hash(b"hello brave world"));
         // prefix "hello " (6), suffix "world" (5), target length 17
         assert_eq!(&d[69..72], &[6, 5, 17]);
         assert_eq!(&d[72..76], &[0x28, 0xb5, 0x2f, 0xfd], "a standard zstd frame follows");
+        let d1 = encode_v1(b"hello world", &hash(b"hello world"), b"hello brave world", &hash(b"hello brave world"));
+        assert_eq!(d1[4], 1);
+        assert_eq!(decode(b"hello world", &d1).unwrap(), b"hello brave world");
     }
 
     #[test]
@@ -491,8 +620,9 @@ mod tests {
         bad[0] = b'X';
         assert_eq!(parse(&bad, 1 << 20).unwrap_err(), Error::Malformed("not a DPD1 body"));
         let mut bad = d.clone();
-        bad[4] = 2;
-        assert_eq!(parse(&bad, 1 << 20).unwrap_err(), Error::UnsupportedVersion(2));
+        bad[4] = 3;
+        assert_eq!(parse(&bad, 1 << 20).unwrap_err(), Error::UnsupportedVersion(3));
+        assert_eq!(parse_compact(b"", 1 << 20).unwrap_err(), Error::Malformed("truncated header"));
         assert_eq!(parse(&d, 16).unwrap_err(), Error::TooLarge, "a 17-byte target over a 16-byte cap");
         assert!(parse(&d, 17).is_ok(), "a 17-byte target at a 17-byte cap");
         let mut bad = d.clone();

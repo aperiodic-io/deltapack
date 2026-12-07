@@ -15,6 +15,8 @@ pub mod store;
 pub const KEEP: &str = "dpd1-keep";
 /// Response header: the server kept the request's body, under this lowercase hex SHA-256.
 pub const KEPT: &str = "dpd1-kept";
+/// Response header sent alongside `dpd1-kept`: the highest DPD1 version the server accepts (`2`).
+pub const VERSION: &str = "dpd1-version";
 /// Response header on a refused delta: the [`codec::Error::code`] token. The request was not
 /// forwarded, so the client can send it again in full.
 pub const ERROR: &str = "dpd1-error";

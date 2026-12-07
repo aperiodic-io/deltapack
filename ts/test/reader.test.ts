@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { zstdCompressSync } from "node:zlib";
 
 import { DeltapackError, Reader } from "../src/index.js";
 
@@ -107,4 +108,26 @@ test("what is not a DPK1 file is refused", () => {
   assert.throws(() => new Reader(Buffer.from([0x44, 0x50, 0x4b, 0x31, 1, 0x84, 0x00])), (e: DeltapackError) =>
     e.message.includes("non-canonical"),
   );
+});
+
+test("DPK1 v1 files with base hash still read back and check base hash", () => {
+  const base = Buffer.from("");
+  const target = Buffer.from("hello world");
+  const sha = (b: Buffer) => createHash("sha256").update(b).digest();
+  const frame = zstdCompressSync(target);
+  const delta = Buffer.concat([
+    Buffer.from("DPD1"),
+    Buffer.from([1]),
+    sha(base),
+    sha(target),
+    Buffer.from([0, 0, target.length]),
+    frame,
+  ]);
+  const file = Buffer.concat([Buffer.from("DPK1"), Buffer.from([1, 4, 0, 0, delta.length]), delta]);
+  const r = new Reader(file);
+  assert.equal(r.get(0).toString(), "hello world");
+  // corrupting the base hash in a v1 record is refused
+  const bad = Buffer.from(file);
+  bad[9 + 5] ^= 1;
+  assert.throws(() => new Reader(bad).get(0), (e: DeltapackError) => e.code === "corrupt");
 });

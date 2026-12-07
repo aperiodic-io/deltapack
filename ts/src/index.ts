@@ -50,26 +50,23 @@ function varint(buf: Uint8Array, pos: number): [number, number] {
   throw new DeltapackError("malformed", "varint overflow");
 }
 
-/** Rebuilds a DPD1 delta's target from `base`, the body its header names. */
-export function applyDelta(base: Uint8Array, delta: Uint8Array, maxBody: number): Buffer {
-  if (delta.length < 5 || Buffer.from(delta.subarray(0, 4)).toString("latin1") !== "DPD1") {
-    throw new DeltapackError("malformed", "not a DPD1 body");
-  }
-  if (delta[4] !== 1) throw new DeltapackError("unsupported-version", `version ${delta[4]}`);
-  if (delta.length < 69) throw new DeltapackError("malformed", "truncated header");
-  const baseHash = delta.subarray(5, 37);
-  const targetHash = delta.subarray(37, 69);
-  let pos = 69;
+function applyBody(
+  base: Uint8Array,
+  version: number,
+  targetHash: Uint8Array,
+  delta: Uint8Array,
+  pos: number,
+  maxBody: number,
+): Buffer {
   let prefix: number, suffix: number, targetLen: number;
   [prefix, pos] = varint(delta, pos);
   [suffix, pos] = varint(delta, pos);
   [targetLen, pos] = varint(delta, pos);
   if (targetLen > maxBody) throw new DeltapackError("too-large", `a body of ${targetLen} bytes`);
   if (prefix + suffix > targetLen) throw new DeltapackError("malformed", "prefix and suffix exceed the target");
-  if (!sha256(base).equals(baseHash)) throw new DeltapackError("corrupt", "the base is not the body the delta names");
   if (prefix + suffix > base.length) throw new DeltapackError("malformed", "prefix and suffix exceed the base");
   const literalLen = targetLen - prefix - suffix;
-  const reference = base.subarray(prefix, base.length - suffix);
+  const reference = version === 2 ? base : base.subarray(prefix, base.length - suffix);
   let literal: Buffer;
   try {
     literal = zstdDecompressSync(delta.subarray(pos), {
@@ -88,12 +85,37 @@ export function applyDelta(base: Uint8Array, delta: Uint8Array, maxBody: number)
   return target;
 }
 
+/** Rebuilds a DPD1 delta's target from `base`, the body its header names. */
+export function applyDelta(base: Uint8Array, delta: Uint8Array, maxBody: number): Buffer {
+  if (delta.length < 5 || Buffer.from(delta.subarray(0, 4)).toString("latin1") !== "DPD1") {
+    throw new DeltapackError("malformed", "not a DPD1 body");
+  }
+  const version = delta[4];
+  if (version !== 1 && version !== 2) throw new DeltapackError("unsupported-version", `version ${version}`);
+  if (delta.length < 69) throw new DeltapackError("malformed", "truncated header");
+  const baseHash = delta.subarray(5, 37);
+  const targetHash = delta.subarray(37, 69);
+  if (!sha256(base).equals(baseHash)) throw new DeltapackError("corrupt", "the base is not the body the delta names");
+  return applyBody(base, version, targetHash, delta, 69, maxBody);
+}
+
+/** Rebuilds a compact delta (DPK1 versions 3 and 4: no magic or base hash). */
+function applyCompactDelta(base: Uint8Array, delta: Uint8Array, maxBody: number): Buffer {
+  if (delta.length < 1) throw new DeltapackError("malformed", "truncated header");
+  const version = delta[0];
+  if (version !== 1 && version !== 2) throw new DeltapackError("unsupported-version", `version ${version}`);
+  if (delta.length < 33) throw new DeltapackError("malformed", "truncated header");
+  const targetHash = delta.subarray(1, 33);
+  return applyBody(base, version, targetHash, delta, 33, maxBody);
+}
+
 /** A DPK1 file, read from memory: `length`, `records`, `get(i)`, and `for (const [rec, body] of r)`. */
 export class Reader {
   readonly records: Record[] = [];
   /** The file ends inside a record (its writer stopped mid-write); the records before it are whole. */
   readonly truncated: boolean = false;
   readonly window: number;
+  private readonly compact: boolean;
   private readonly salt?: Buffer;
   private readonly keyId?: Buffer;
   private fileKey?: Buffer;
@@ -107,10 +129,12 @@ export class Reader {
       throw new DeltapackError("malformed", "not a DPK1 file");
     }
     const version = data[4];
-    if (version !== 1 && version !== 2) throw new DeltapackError("unsupported-version", `DPK1 version ${version}`);
+    if (version < 1 || version > 4) throw new DeltapackError("unsupported-version", `DPK1 version ${version}`);
+    this.compact = version === 3 || version === 4;
+    const isSealed = version === 2 || version === 4;
     let pos: number;
     [this.window, pos] = varint(data, 5);
-    if (version === 2) {
+    if (isSealed) {
       if (data.length < pos + 24) throw new DeltapackError("malformed", "truncated header");
       this.salt = data.subarray(pos, pos + 16);
       this.keyId = data.subarray(pos + 16, pos + 24);
@@ -191,7 +215,8 @@ export class Reader {
 
   private rebuild(i: number, base: Uint8Array): Buffer {
     try {
-      return applyDelta(base, this.delta(i), this.maxBody);
+      const delta = this.delta(i);
+      return this.compact ? applyCompactDelta(base, delta, this.maxBody) : applyDelta(base, delta, this.maxBody);
     } catch (e) {
       if (e instanceof DeltapackError) throw new DeltapackError(e.code, `record ${i}: ${e.message}`);
       throw e;
@@ -210,15 +235,25 @@ export class Reader {
     return body;
   }
 
-  /** Every record and its body, in order, each rebuilt once (holding the last `window` bodies). */
+  /** Every record and its body, in order, each rebuilt once (holding only bodies still needed by
+   * later records). */
   *[Symbol.iterator](): IterableIterator<[Record, Buffer]> {
-    const recent: Buffer[] = [];
+    const lastUse = new Array<number>(this.records.length).fill(0);
+    for (let i = 0; i < this.records.length; i++) {
+      if (this.records[i].back > 0) lastUse[i - this.records[i].back] = i;
+    }
+    const live = new Map<number, Buffer>();
     for (let i = 0; i < this.records.length; i++) {
       const r = this.records[i];
-      const body = this.rebuild(i, r.back > 0 ? recent[recent.length - r.back] : Buffer.alloc(0));
+      let base: Uint8Array = Buffer.alloc(0);
+      if (r.back > 0) {
+        const baseIdx = i - r.back;
+        base = live.get(baseIdx)!;
+        if (lastUse[baseIdx] === i) live.delete(baseIdx);
+      }
+      const body = this.rebuild(i, base);
       yield [r, body];
-      recent.push(body);
-      if (recent.length > this.window) recent.shift();
+      if (lastUse[i] > i) live.set(i, body);
     }
   }
 }

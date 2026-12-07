@@ -15,11 +15,14 @@ import (
 )
 
 const (
-	magic     = "DPD1"
-	version   = 1
-	headerLen = 4 + 1 + 32 + 32
+	magic            = "DPD1"
+	version1         = 1
+	version2         = 2
+	headerLen        = 4 + 1 + 32 + 32
+	compactHeaderLen = 1 + 32
 	// the largest zstd window a delta may need (SPEC.md §3)
 	maxWindowLog = 27
+	maxWindow    = 1 << maxWindowLog
 )
 
 // The errors a delta is refused with (SPEC.md §4); match with errors.Is.
@@ -31,24 +34,24 @@ var (
 )
 
 type header struct {
+	version                   byte
 	base, target              [32]byte
 	prefix, suffix, targetLen uint64
 }
 
-// encodeDelta is a DPD1 body that rebuilds target from base.
-func encodeDelta(base, target []byte) []byte {
-	return encodeHashed(base, sha256.Sum256(base), target, sha256.Sum256(target))
-}
-
-func encodeHashed(base []byte, baseHash [32]byte, target []byte, targetHash [32]byte) []byte {
+// encodeCompact is a compact delta (DPK1 versions 3 and 4): omits magic and base hash.
+func encodeCompact(base, target []byte, targetHash [32]byte) []byte {
 	prefix := commonPrefix(base, target)
 	suffix := commonSuffix(base[prefix:], target[prefix:])
-	reference := base[prefix : len(base)-suffix]
 	literal := target[prefix : len(target)-suffix]
-	out := make([]byte, 0, headerLen+30+len(literal)/2)
-	out = append(out, magic...)
-	out = append(out, version)
-	out = append(out, baseHash[:]...)
+	ver := byte(version2)
+	reference := base
+	if len(base)+len(literal) > maxWindow {
+		ver = version1
+		reference = base[prefix : len(base)-suffix]
+	}
+	out := make([]byte, 0, compactHeaderLen+30+len(literal)/2)
+	out = append(out, ver)
 	out = append(out, targetHash[:]...)
 	for _, v := range []int{prefix, suffix, len(target)} {
 		out = appendVarint(out, uint64(v))
@@ -78,7 +81,7 @@ func compress(out, reference, literal []byte) []byte {
 	return enc.EncodeAll(literal, out)
 }
 
-// parseDelta splits a delta into its header and zstd frame; maxLen caps the target's length.
+// parseDelta splits a full DPD1 delta (DPK1 versions 1 and 2) into its header and zstd frame.
 func parseDelta(delta []byte, maxLen uint64) (header, []byte, error) {
 	var h header
 	if len(delta) < 5 {
@@ -87,18 +90,40 @@ func parseDelta(delta []byte, maxLen uint64) (header, []byte, error) {
 	if string(delta[:4]) != magic {
 		return h, nil, fmt.Errorf("%w: not a DPD1 body", ErrMalformed)
 	}
-	if delta[4] != version {
+	if delta[4] != version1 && delta[4] != version2 {
 		return h, nil, fmt.Errorf("%w: version %d", ErrUnsupportedVersion, delta[4])
 	}
 	if len(delta) < headerLen {
 		return h, nil, fmt.Errorf("%w: truncated header", ErrMalformed)
 	}
+	h.version = delta[4]
 	copy(h.base[:], delta[5:37])
 	copy(h.target[:], delta[37:69])
-	pos := headerLen
+	return parseTail(h, delta[headerLen:], maxLen)
+}
+
+// parseCompact splits a compact delta (DPK1 versions 3 and 4) into its header and zstd frame.
+func parseCompact(delta []byte, maxLen uint64) (header, []byte, error) {
+	var h header
+	if len(delta) < 1 {
+		return h, nil, fmt.Errorf("%w: truncated header", ErrMalformed)
+	}
+	if delta[0] != version1 && delta[0] != version2 {
+		return h, nil, fmt.Errorf("%w: version %d", ErrUnsupportedVersion, delta[0])
+	}
+	if len(delta) < compactHeaderLen {
+		return h, nil, fmt.Errorf("%w: truncated header", ErrMalformed)
+	}
+	h.version = delta[0]
+	copy(h.target[:], delta[1:33])
+	return parseTail(h, delta[compactHeaderLen:], maxLen)
+}
+
+func parseTail(h header, tail []byte, maxLen uint64) (header, []byte, error) {
+	pos := 0
 	vs := [3]uint64{}
 	for i := range vs {
-		v, n, err := readVarint(delta[pos:])
+		v, n, err := readVarint(tail[pos:])
 		if err != nil {
 			return h, nil, err
 		}
@@ -111,18 +136,22 @@ func parseDelta(delta []byte, maxLen uint64) (header, []byte, error) {
 	if edges := h.prefix + h.suffix; edges < h.prefix || edges > h.targetLen {
 		return h, nil, fmt.Errorf("%w: prefix and suffix exceed the target", ErrMalformed)
 	}
-	return h, delta[pos:], nil
+	return h, tail[pos:], nil
 }
 
-// apply rebuilds the target from base, which must be the body h.base names.
+// apply rebuilds the target from base, which must be the body h.base names (or the record back).
 func apply(base []byte, h header, frame []byte) ([]byte, error) {
-	edges := h.prefix + h.suffix // parseDelta checked it fits the target
+	edges := h.prefix + h.suffix // parseDelta/parseCompact checked it fits the target
 	if edges > uint64(len(base)) {
 		return nil, fmt.Errorf("%w: prefix and suffix exceed the base", ErrMalformed)
 	}
 	prefix, suffix := int(h.prefix), int(h.suffix)
 	literalLen := int(h.targetLen - edges)
-	literal, err := decompress(base[prefix:len(base)-suffix], frame, literalLen)
+	reference := base[prefix : len(base)-suffix]
+	if h.version == version2 {
+		reference = base
+	}
+	literal, err := decompress(reference, frame, literalLen)
 	if err != nil {
 		return nil, err
 	}

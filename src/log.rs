@@ -13,27 +13,42 @@
 //! # Ok::<(), std::io::Error>(())
 //! ```
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
+use std::sync::Arc;
 
 use bytes::Bytes;
 
 use crate::codec::{self, Hash};
 
 const MAGIC: &[u8; 4] = b"DPK1";
-const VERSION: u8 = 1;
-/// Version 2: each record's delta sealed with a key (SPEC.md §7, "Sealed files").
-const VERSION_SEALED: u8 = 2;
+/// Version 1: unsealed, records hold full DPD1 deltas (with base hash).
+const VERSION_V1: u8 = 1;
+/// Version 2: sealed, records hold full DPD1 deltas (with base hash).
+const VERSION_SEALED_V2: u8 = 2;
+/// Version 3: unsealed, records hold compact deltas (no magic or base hash).
+const VERSION_COMPACT: u8 = 3;
+/// Version 4: sealed, records hold compact deltas (no magic or base hash).
+const VERSION_SEALED_COMPACT: u8 = 4;
 
 /// A sealed file's salt and key id, from its header.
 type Sealed = ([u8; 16], [u8; 8]);
 /// Reading one record rebuilds at most this many bodies, and at most `MAX_CHAIN_BYTES` of them; the
-/// writer then stores a record whole. Small spans chain for long, multi-MB requests restart sooner.
+/// writer then stores a record whole. Small spans chain for at most 64 records; multi-MB requests
+/// restart sooner.
 /// ponytail: fixed bounds; a knob if random reads (or ratio) need another trade-off
-const MAX_DEPTH: usize = 4096;
+const MAX_DEPTH: usize = 64;
 const MAX_CHAIN_BYTES: usize = if cfg!(test) { 1_048_576 } else { 1_073_741_824 }; // 1 MiB, 1 GiB
+/// Unkeyed sliding window scanned per record, even when the file's `window` is larger for keyed
+/// sessions.
+const RECENT_WINDOW: usize = 16;
+/// Maximum zstd encodes in the slow path when no candidate shares half its bytes at the edges.
+const MAX_FALLBACK_TRIES: usize = 4;
+/// Bounds on the session-keyed base index.
+const MAX_KEYED: usize = 4096;
+const MAX_KEYED_BYTES: usize = 64 << 20;
 
-/// (records back to the base, depth, bytes its chain rebuilds, the DPD1 delta)
+/// (records back to the base, depth, bytes its chain rebuilds, the delta)
 type Encoded = (u64, usize, usize, Vec<u8>);
 
 /// Appends records to a DPK1 file. Write it through a `BufWriter`; the file is readable up to
@@ -42,7 +57,8 @@ type Encoded = (u64, usize, usize, Vec<u8>);
 pub struct Writer<W: Write> {
     out: W,
     window: usize,
-    recent: VecDeque<Recent>,
+    recent: VecDeque<Arc<Recent>>,
+    keyed: Keyed,
     next: u64,
     #[cfg(feature = "encrypt")]
     seal: Option<seal::Sealer>,
@@ -51,70 +67,158 @@ pub struct Writer<W: Write> {
 #[derive(Debug)]
 struct Recent {
     index: u64,
-    hash: Hash,
     body: Bytes,
     /// bodies, and their bytes, rebuilt to read this record
     depth: usize,
     chain: usize,
 }
 
+#[derive(Debug)]
+struct Keyed {
+    map: HashMap<Hash, Arc<Recent>>,
+    order: VecDeque<Hash>,
+    bytes: usize,
+    max_bytes: usize,
+}
+
+impl Default for Keyed {
+    fn default() -> Self {
+        Keyed { map: HashMap::new(), order: VecDeque::new(), bytes: 0, max_bytes: MAX_KEYED_BYTES }
+    }
+}
+
+impl Keyed {
+    fn insert(&mut self, key: Hash, rec: Arc<Recent>, max_entries: usize) {
+        let len = rec.body.len();
+        if len > self.max_bytes {
+            return;
+        }
+        if let Some(old) = self.map.insert(key, rec) {
+            self.bytes -= old.body.len();
+            self.order.retain(|k| *k != key);
+        }
+        self.bytes += len;
+        self.order.push_back(key);
+        while self.map.len() > max_entries || self.bytes > self.max_bytes {
+            let Some(k) = self.order.pop_front() else { break };
+            if let Some(removed) = self.map.remove(&k) {
+                self.bytes -= removed.body.len();
+            }
+        }
+    }
+}
+
 impl<W: Write> Writer<W> {
-    /// `window`: how many of the latest records a new one may delta against. One per conversation
-    /// interleaved in the log; the reader holds that many bodies while it scans.
+    /// `window`: how many of the latest records a new one may delta against (the header's `window`
+    /// bound). Unkeyed records scan at most the last 16; keyed records (`append_keyed`) may reach
+    /// back up to `window`.
     pub fn new(mut out: W, window: usize) -> io::Result<Self> {
         out.write_all(MAGIC)?;
-        out.write_all(&[VERSION])?;
+        out.write_all(&[VERSION_COMPACT])?;
         write_varint(&mut out, window as u64)?;
         Ok(Writer {
             out,
             window,
             recent: VecDeque::new(),
+            keyed: Keyed::default(),
             next: 0,
             #[cfg(feature = "encrypt")]
             seal: None,
         })
     }
 
-    /// A writer whose records are sealed with `key` (version 2): a reader needs the key to rebuild
+    /// A writer whose records are sealed with `key` (version 4): a reader needs the key to rebuild
     /// them; their meta stays readable, so that a file is indexed (and `ls`ed) without it.
     #[cfg(feature = "encrypt")]
     pub fn new_sealed(mut out: W, window: usize, key: &Key) -> io::Result<Self> {
         let salt = seal::salt();
         out.write_all(MAGIC)?;
-        out.write_all(&[VERSION_SEALED])?;
+        out.write_all(&[VERSION_SEALED_COMPACT])?;
         write_varint(&mut out, window as u64)?;
         out.write_all(&salt)?;
         out.write_all(&key.id())?;
         let seal = Some(seal::Sealer::new(key, &salt));
-        Ok(Writer { out, window, recent: VecDeque::new(), next: 0, seal })
+        Ok(Writer { out, window, recent: VecDeque::new(), keyed: Keyed::default(), next: 0, seal })
     }
 
     /// Appends `body` with its `meta` (stored as is: a timestamp, an id, a path) and returns its index.
     pub fn append(&mut self, meta: &[u8], body: Bytes) -> io::Result<u64> {
+        self.append_keyed(meta, body, None, &[])
+    }
+
+    /// Appends `body` with optional session hints: `base_hint` is the SHA-256 of an exact base body
+    /// (for a request that arrived as a DPD1 delta), and `keys` are session identifiers (such as
+    /// OTLP trace ids or a request's [`session_prefix_key`]) whose latest records are tried first.
+    pub fn append_keyed(
+        &mut self,
+        meta: &[u8],
+        body: Bytes,
+        base_hint: Option<&Hash>,
+        keys: &[&[u8]],
+    ) -> io::Result<u64> {
         let hash = codec::hash(&body);
         let encode = |base: Option<&Recent>| match base {
-            Some(r) => (self.next - r.index, r.depth + 1, r.chain, codec::encode(&r.body, &r.hash, &body, &hash)),
-            None => (0, 0, 0, codec::encode(b"", &codec::hash(b""), &body, &hash)),
+            Some(r) => (self.next - r.index, r.depth + 1, r.chain, codec::encode_compact(&r.body, &body, &hash)),
+            None => (0, 0, 0, codec::encode_compact(b"", &body, &hash)),
         };
-        let fits = |r: &&Recent| r.depth + 1 < MAX_DEPTH && r.chain + body.len() <= MAX_CHAIN_BYTES;
-        let bases: Vec<&Recent> = self.recent.iter().filter(fits).collect();
-        let best = bases.iter().map(|r| (codec::shared(&r.body, &body), *r)).max_by_key(|(shared, _)| *shared);
-        // a re-sent context shares most of its bytes at the edges: that base, one encode. Otherwise
-        // (ids before the prompt, as spans have) the edges say little: try the bases newest first,
-        // and take the first that makes the record under 1/64 of its size (consecutive OTLP batches:
-        // the first one tried), else the smallest, or the record whole if that is no larger.
-        // ponytail: up to `window` + 1 encodes for a record no base makes small
+        let in_window = |r: &Recent| self.next - r.index <= self.window as u64;
+        let fits = |r: &Recent| r.depth + 1 < MAX_DEPTH && r.chain + body.len() <= MAX_CHAIN_BYTES;
+
+        // Keyed candidates first (DPD1 base_hint, then session keys), deduplicated by record.
+        let mut keyed_candidates: Vec<Arc<Recent>> = Vec::new();
+        let mut push_keyed = |key: &Hash| {
+            if let Some(r) = self.keyed.map.get(key)
+                && in_window(r)
+                && !keyed_candidates.iter().any(|c| Arc::ptr_eq(c, r))
+            {
+                keyed_candidates.push(r.clone());
+            }
+        };
+        if let Some(hint) = base_hint {
+            push_keyed(hint);
+        }
+        let hashed_keys: Vec<Hash> = keys.iter().map(|k| codec::hash(k)).collect();
+        for k in &hashed_keys {
+            push_keyed(k);
+        }
+
+        // Edge-shared fast path across keyed candidates and the recent window. Checking before
+        // `fits` means a conversation that hit `MAX_DEPTH` restarts whole rather than jumping to
+        // an older record or another session.
+        let best = keyed_candidates
+            .iter()
+            .chain(self.recent.iter())
+            .map(|r| (codec::shared(&r.body, &body), r.as_ref()))
+            .max_by_key(|(shared, _)| *shared);
+
         let (back, depth, chain, delta) = match best {
-            Some((shared, r)) if shared * 2 >= body.len() => encode(Some(r)),
+            Some((shared, r)) if shared * 2 >= body.len() => {
+                if fits(r) {
+                    encode(Some(r))
+                } else {
+                    encode(None)
+                }
+            }
             _ => 'tried: {
                 let mut smallest: Option<Encoded> = None;
-                for r in bases.into_iter().rev() {
+                let mut tried = 0;
+                let fallback = keyed_candidates
+                    .iter()
+                    .chain(self.recent.iter().rev().filter(|r| !keyed_candidates.iter().any(|k| Arc::ptr_eq(k, r))));
+                for r in fallback {
+                    if !fits(r) {
+                        continue;
+                    }
                     let e = encode(Some(r));
+                    tried += 1;
                     if e.3.len() * 64 <= body.len() {
                         break 'tried e;
                     }
                     if smallest.as_ref().is_none_or(|s| e.3.len() < s.3.len()) {
                         smallest = Some(e);
+                    }
+                    if tried >= MAX_FALLBACK_TRIES {
+                        break;
                     }
                 }
                 let whole = encode(None);
@@ -137,9 +241,17 @@ impl<W: Write> Writer<W> {
         let index = self.next;
         self.next += 1;
         let chain = chain + body.len();
-        self.recent.push_back(Recent { index, hash, body, depth, chain });
-        if self.recent.len() > self.window {
-            self.recent.pop_front();
+        if self.window != 0 {
+            let rec = Arc::new(Recent { index, body, depth, chain });
+            self.recent.push_back(rec.clone());
+            if self.recent.len() > self.window.min(RECENT_WINDOW) {
+                self.recent.pop_front();
+            }
+            let keyed_cap = self.window.min(MAX_KEYED);
+            self.keyed.insert(hash, rec.clone(), keyed_cap);
+            for k in hashed_keys {
+                self.keyed.insert(k, rec.clone(), keyed_cap);
+            }
         }
         Ok(index)
     }
@@ -151,6 +263,88 @@ impl<W: Write> Writer<W> {
     pub fn into_inner(self) -> W {
         self.out
     }
+}
+
+/// Extracts a conversation key from a plain JSON LLM request body: hashes the leading bytes up to
+/// the end of the first user message (or the first message in `"messages"`, `"input"`, or
+/// `"contents"`). Returns `None` for bodies that do not carry such an array.
+pub fn session_prefix_key(body: &[u8]) -> Option<Hash> {
+    let start = find_array(body, b"\"messages\"")
+        .or_else(|| find_array(body, b"\"input\""))
+        .or_else(|| find_array(body, b"\"contents\""))?;
+    let first_start = skip_ws(body, start);
+    let first_end = scan_json_object(body, first_start)?;
+    let first = &body[first_start..first_end];
+    let mut end = first_end;
+    if contains(first, b"\"system\"") || contains(first, b"\"developer\"") {
+        let after = skip_ws(body, first_end);
+        if body.get(after) == Some(&b',') {
+            let second_start = skip_ws(body, after + 1);
+            if let Some(second_end) = scan_json_object(body, second_start) {
+                end = second_end;
+            }
+        }
+    }
+    Some(codec::hash(&body[..end]))
+}
+
+fn find_array(body: &[u8], key: &[u8]) -> Option<usize> {
+    let mut i = 0;
+    while i + key.len() <= body.len() {
+        if &body[i..i + key.len()] == key {
+            let colon = skip_ws(body, i + key.len());
+            if body.get(colon) == Some(&b':') {
+                let bracket = skip_ws(body, colon + 1);
+                if body.get(bracket) == Some(&b'[') {
+                    return Some(bracket + 1);
+                }
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+fn skip_ws(body: &[u8], mut i: usize) -> usize {
+    while body.get(i).is_some_and(u8::is_ascii_whitespace) {
+        i += 1;
+    }
+    i
+}
+
+fn scan_json_object(body: &[u8], start: usize) -> Option<usize> {
+    if body.get(start) != Some(&b'{') {
+        return None;
+    }
+    let (mut depth, mut in_str, mut escaped) = (0usize, false, false);
+    for (offset, &b) in body[start..].iter().enumerate() {
+        if in_str {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_str = false;
+            }
+        } else {
+            match b {
+                b'"' => in_str = true,
+                b'{' => depth += 1,
+                b'}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(start + offset + 1);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    None
+}
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack.windows(needle.len()).any(|w| w == needle)
 }
 
 /// One record's place in the file, read without decoding it.
@@ -168,7 +362,7 @@ pub struct Record {
 #[derive(Debug)]
 pub struct Reader<R> {
     src: BufReader<R>,
-    window: usize,
+    compact: bool,
     max_body: usize,
     records: Vec<Record>,
     /// The file ends inside a record (its writer stopped mid-write): the records before it are whole.
@@ -185,11 +379,11 @@ impl<R: Read + Seek> Reader<R> {
         let mut src = BufReader::new(src);
         let len = src.seek(SeekFrom::End(0))?;
         src.seek(SeekFrom::Start(0))?;
-        let (window, sealed) = header(&mut src)?;
+        let (window, compact, sealed) = header(&mut src)?;
         let (records, truncated) = index(&mut src, len, window)?;
         Ok(Reader {
             src,
-            window: window as usize,
+            compact,
             max_body,
             records,
             truncated,
@@ -232,24 +426,34 @@ impl<R: Read + Seek> Reader<R> {
         Ok(body)
     }
 
-    /// Every record in order, each body rebuilt once: holds the last `window` bodies, not the file.
+    /// Every record in order, each body rebuilt once: holds only bodies still needed by later
+    /// records (not the whole `window` or file).
     pub fn scan(&mut self, mut f: impl FnMut(&Record, &[u8]) -> io::Result<()>) -> io::Result<()> {
-        let mut recent: VecDeque<Vec<u8>> = VecDeque::new();
+        let last = last_uses(&self.records);
+        let mut live: HashMap<usize, Vec<u8>> = HashMap::new();
         for i in 0..self.records.len() {
-            let body = self.in_order(i, &recent)?;
+            let body = self.in_order(i, &last, &mut live)?;
             f(&self.records[i], &body)?;
-            remember(&mut recent, body, self.window);
+            if last[i] != 0 {
+                live.insert(i, body);
+            }
         }
         Ok(())
     }
 
-    /// Record `i`'s body, the records before it having been read in order into `recent`.
-    fn in_order(&mut self, i: usize, recent: &VecDeque<Vec<u8>>) -> io::Result<Vec<u8>> {
+    /// Record `i`'s body, using `live` for bases still held and dropping a base once its last
+    /// dependent has been rebuilt.
+    fn in_order(&mut self, i: usize, last: &[usize], live: &mut HashMap<usize, Vec<u8>>) -> io::Result<Vec<u8>> {
         match self.records[i].back as usize {
             0 => self.rebuild(i, b""),
             back => {
-                // `open` admitted back <= i and back <= window, and `recent` holds min(i, window)
-                self.rebuild(i, &recent[recent.len() - back])
+                let base_idx = i - back;
+                if last[base_idx] == i {
+                    let base = live.remove(&base_idx).expect("base kept until last use");
+                    self.rebuild(i, &base)
+                } else {
+                    self.rebuild(i, &live[&base_idx])
+                }
             }
         }
     }
@@ -267,10 +471,15 @@ impl<R: Read + Seek> Reader<R> {
             #[cfg(not(feature = "encrypt"))]
             return Err(sealed_needs_the_encrypt_feature());
         }
-        let (header, frame) = codec::parse(&delta, self.max_body).map_err(invalid)?;
-        if header.base != codec::hash(base) {
-            return Err(invalid(codec::Error::Corrupt));
-        }
+        let (header, frame) = if self.compact {
+            codec::parse_compact(&delta, self.max_body).map_err(invalid)?
+        } else {
+            let (header, frame) = codec::parse(&delta, self.max_body).map_err(invalid)?;
+            if header.base != codec::hash(base) {
+                return Err(invalid(codec::Error::Corrupt));
+            }
+            (header, frame)
+        };
         codec::apply(base, &header, frame).map_err(invalid)
     }
 }
@@ -292,23 +501,27 @@ fn sealed_needs_the_encrypt_feature() -> io::Error {
 }
 
 /// The file header: its magic and version, then the window; for a sealed file, its salt and key id.
-fn header(src: &mut impl Read) -> io::Result<(u64, Option<Sealed>)> {
+fn header(src: &mut impl Read) -> io::Result<(u64, bool, Option<Sealed>)> {
     let mut magic = [0; 5];
     src.read_exact(&mut magic).map_err(|_| invalid("not a DPK1 file"))?;
     if &magic[..4] != MAGIC {
         return Err(invalid("not a DPK1 file"));
     }
-    if magic[4] != VERSION && magic[4] != VERSION_SEALED {
-        return Err(invalid("unsupported DPK1 version"));
-    }
+    let (compact, sealed) = match magic[4] {
+        VERSION_V1 => (false, false),
+        VERSION_SEALED_V2 => (false, true),
+        VERSION_COMPACT => (true, false),
+        VERSION_SEALED_COMPACT => (true, true),
+        _ => return Err(invalid("unsupported DPK1 version")),
+    };
     let window = read_varint(src)?.ok_or_else(|| invalid("truncated header"))?;
-    if magic[4] == VERSION {
-        return Ok((window, None));
+    if !sealed {
+        return Ok((window, compact, None));
     }
     let mut salt_id = [0; 24];
     src.read_exact(&mut salt_id).map_err(|_| invalid("truncated header"))?;
     let (salt, id) = salt_id.split_at(16);
-    Ok((window, Some((salt.try_into().expect("16 bytes"), id.try_into().expect("8 bytes")))))
+    Ok((window, compact, Some((salt.try_into().expect("16 bytes"), id.try_into().expect("8 bytes")))))
 }
 
 /// A key that seals DPK1 records: 32 bytes, written as 64 hex digits (`openssl rand -hex 32`).
@@ -454,12 +667,15 @@ fn chain(records: &[Record], i: usize) -> Vec<usize> {
     chain
 }
 
-/// Keeps the `window` latest bodies: the ones a later record may name as its base.
-fn remember(recent: &mut VecDeque<Vec<u8>>, body: Vec<u8>, window: usize) {
-    recent.push_back(body);
-    if recent.len() > window {
-        recent.pop_front();
+/// For each record `i`, the highest index `j > i` that names `i` as its base, or `0` if none.
+fn last_uses(records: &[Record]) -> Vec<usize> {
+    let mut last = vec![0; records.len()];
+    for (i, r) in records.iter().enumerate() {
+        if r.back > 0 {
+            last[i - r.back as usize] = i;
+        }
     }
+    last
 }
 
 /// Every record in order with its body, each rebuilt once, as [`Reader::scan`] reads them. After an
@@ -468,7 +684,8 @@ fn remember(recent: &mut VecDeque<Vec<u8>>, body: Vec<u8>, window: usize) {
 pub struct Records<R> {
     reader: Reader<R>,
     next: usize,
-    recent: VecDeque<Vec<u8>>,
+    last: Vec<usize>,
+    live: HashMap<usize, Vec<u8>>,
     failed: bool,
 }
 
@@ -477,7 +694,8 @@ impl<R: Read + Seek> IntoIterator for Reader<R> {
     type IntoIter = Records<R>;
 
     fn into_iter(self) -> Records<R> {
-        Records { reader: self, next: 0, recent: VecDeque::new(), failed: false }
+        let last = last_uses(&self.records);
+        Records { reader: self, next: 0, last, live: HashMap::new(), failed: false }
     }
 }
 
@@ -490,9 +708,11 @@ impl<R: Read + Seek> Iterator for Records<R> {
             return None;
         }
         self.next += 1;
-        match self.reader.in_order(i, &self.recent) {
+        match self.reader.in_order(i, &self.last, &mut self.live) {
             Ok(body) => {
-                remember(&mut self.recent, body.clone(), self.reader.window);
+                if self.last[i] != 0 {
+                    self.live.insert(i, body.clone());
+                }
                 Some(Ok((self.reader.records[i].clone(), body)))
             }
             Err(e) => {
@@ -655,7 +875,7 @@ mod tests {
         #[test]
         fn a_sealed_file_reads_back_with_its_key_only() {
             let file = sealed_file(&key(1), &RECORDS);
-            assert_eq!(file[4], VERSION_SEALED);
+            assert_eq!(file[4], VERSION_SEALED_COMPACT);
             assert!(!file.windows(10).any(|w| w == b"the prompt"), "no body in the clear");
             let r = Reader::open(Cursor::new(&file), 1 << 20).unwrap();
             assert!(r.is_sealed());
@@ -770,6 +990,26 @@ mod tests {
             }
             assert!(Reader::open(Cursor::new(&file), 1 << 20).unwrap().records().is_empty());
         }
+
+        #[test]
+        fn v2_sealed_files_with_base_hash_still_read_back() {
+            let k = key(9);
+            let salt = [42u8; 16];
+            let sealer = seal::Sealer::new(&k, &salt);
+            let body = b"legacy sealed body";
+            let delta = codec::encode_v1(b"", &codec::hash(b""), body, &codec::hash(body));
+            let sealed = sealer.seal(0, 0, b"m0", &delta).unwrap();
+            let mut file = b"DPK1\x02\x04".to_vec();
+            file.extend_from_slice(&salt);
+            file.extend_from_slice(&k.id());
+            write_varint(&mut file, 0).unwrap();
+            write_varint(&mut file, 2).unwrap();
+            file.extend_from_slice(b"m0");
+            write_varint(&mut file, sealed.len() as u64).unwrap();
+            file.extend_from_slice(&sealed);
+            let mut r = Reader::open(Cursor::new(&file), 1 << 20).unwrap().with_key(&k).unwrap();
+            assert_eq!(r.get(0).unwrap(), body);
+        }
     }
     use crate::hex;
     use proptest::prelude::*;
@@ -832,7 +1072,7 @@ mod tests {
             open(&file).unwrap().into_iter().map(|r| r.map(|(rec, body)| (rec.meta, body)).unwrap()).collect();
         assert_eq!(iterated, scanned(&file).unwrap());
         let mut bad = file.clone();
-        *bad.last_mut().unwrap() ^= 1;
+        *bad.last_mut().unwrap() ^= 0xff;
         let mut it = open(&bad).unwrap().into_iter();
         assert_eq!(it.by_ref().take(11).filter(Result::is_ok).count(), 11);
         assert!(it.next().unwrap().is_err(), "the corrupt last record");
@@ -924,11 +1164,35 @@ mod tests {
 
     #[test]
     fn a_long_trace_keeps_its_own_chain() {
-        // 100 spans per trace, interleaved: a count cap of 64 sent span 64 of each to another trace
+        // 100 spans per trace, interleaved: at depth 64 each trace restarts whole rather than
+        // jumping to another trace
         let span = |n: &str, t: usize| Bytes::from((0..t).map(|i| format!("{n}{i} ")).collect::<String>());
         let records: Vec<_> = (1..=100).flat_map(|t| ["a", "b", "c"].map(|n| (vec![], span(n, t)))).collect();
         let file = write(4, &records);
-        assert!(open(&file).unwrap().records()[3..].iter().all(|r| r.back == 3));
+        let r = open(&file).unwrap();
+        assert!(r.records()[3..].iter().all(|r| r.back == 3 || r.back == 0), "{:?}", r.records());
+        assert_eq!(r.records()[64 * 3].back, 0, "restarts at depth 64");
+        assert_eq!(r.records()[65 * 3].back, 3, "resumes its own chain after restart");
+    }
+
+    #[test]
+    fn a_conversation_writes_a_whole_record_at_most_every_64() {
+        let records: Vec<_> =
+            (0..200).map(|i| (vec![], Bytes::from(format!("prefix {}", "x".repeat(i + 1))))).collect();
+        let file = write(16, &records);
+        let r = open(&file).unwrap();
+        let mut since_whole = 0;
+        for rec in r.records() {
+            if rec.back == 0 {
+                since_whole = 0;
+            } else {
+                since_whole += 1;
+                assert!(since_whole < 64, "chain exceeded 64 records");
+            }
+        }
+        assert_eq!(r.records()[64].back, 0);
+        assert_eq!(r.records()[128].back, 0);
+        assert_eq!(r.records()[192].back, 0);
     }
 
     #[test]
@@ -961,12 +1225,189 @@ mod tests {
     #[test]
     fn the_layout_is_the_spec() {
         let file = write(8, &[(b"m".to_vec(), Bytes::from_static(b"hello"))]);
-        assert_eq!(&file[..6], b"DPK1\x01\x08");
-        // back 0, meta "m", then the DPD1 delta against the empty body
+        assert_eq!(&file[..6], b"DPK1\x03\x08");
+        // back 0, meta "m", then the compact delta (version 2, target hash, varints, zstd frame)
         assert_eq!(&file[6..9], b"\x00\x01m");
-        assert_eq!(&file[10..14], b"DPD1");
         assert_eq!(file[9] as usize, file.len() - 10);
-        assert_eq!(&file[15..47], &codec::hash(b""));
+        assert_eq!(file[10], 2, "DPD1 version 2");
+        assert_eq!(&file[11..43], &codec::hash(b"hello"));
+    }
+
+    #[test]
+    fn v1_files_with_base_hash_still_read_back_and_check_their_base() {
+        // hand-built DPK1 v1 file with full DPD1 deltas (both v1 and v2 deltas inside)
+        let b0 = b"hello world";
+        let b1 = b"hello brave world";
+        let d0 = codec::encode_v1(b"", &codec::hash(b""), b0, &codec::hash(b0));
+        let d1 = codec::encode(b0, &codec::hash(b0), b1, &codec::hash(b1));
+        let mut file = b"DPK1\x01\x04".to_vec();
+        for (back, d) in [(0u64, &d0), (1u64, &d1)] {
+            write_varint(&mut file, back).unwrap();
+            write_varint(&mut file, 0).unwrap();
+            write_varint(&mut file, d.len() as u64).unwrap();
+            file.extend_from_slice(d);
+        }
+        let mut r = open(&file).unwrap();
+        assert_eq!(r.get(0).unwrap(), b0);
+        assert_eq!(r.get(1).unwrap(), b1);
+        assert_eq!(scanned(&file).unwrap(), vec![(vec![], b0.to_vec()), (vec![], b1.to_vec())]);
+        // corrupting the base hash in a v1 record is still refused
+        let d1_pos = 6 + 3 + d0.len() + 3;
+        file[d1_pos + 5] ^= 1;
+        assert!(open(&file).unwrap().get(1).is_err());
+    }
+
+    #[test]
+    fn keyed_sessions_find_their_base_beyond_the_recent_window() {
+        // 32 sessions interleaved (> 16 recent window): each turn 2 finds its own session 32 back
+        let mut w = Writer::new(Vec::new(), 64).unwrap();
+        let mut bodies = Vec::new();
+        for turn in 1..=2 {
+            for s in 0..32usize {
+                let body = request(&format!("s{s}"), turn);
+                let key = format!("trace-{s:032x}");
+                w.append_keyed(b"", body.clone(), None, &[key.as_bytes()]).unwrap();
+                bodies.push(body);
+            }
+        }
+        let file = w.into_inner();
+        let r = open(&file).unwrap();
+        assert!(r.records()[32..].iter().all(|rec| rec.back == 32), "every session found its own base 32 back");
+        assert_eq!(scanned(&file).unwrap().into_iter().map(|(_, b)| b).collect::<Vec<_>>(), bodies);
+    }
+
+    #[test]
+    fn dpd1_base_hint_finds_the_named_base_beyond_the_recent_window() {
+        let mut w = Writer::new(Vec::new(), 64).unwrap();
+        let mut first_hashes = Vec::new();
+        let mut bodies = Vec::new();
+        for s in 0..24usize {
+            let body = request(&format!("h{s}"), 1);
+            first_hashes.push(codec::hash(&body));
+            w.append_keyed(b"", body.clone(), None, &[]).unwrap();
+            bodies.push(body);
+        }
+        for (s, bh) in first_hashes.iter().enumerate() {
+            let body = request(&format!("h{s}"), 2);
+            w.append_keyed(b"", body.clone(), Some(bh), &[]).unwrap();
+            bodies.push(body);
+        }
+        let file = w.into_inner();
+        let r = open(&file).unwrap();
+        assert!(r.records()[24..].iter().all(|rec| rec.back == 24), "every DPD1 delta used its named base");
+        assert_eq!(scanned(&file).unwrap().into_iter().map(|(_, b)| b).collect::<Vec<_>>(), bodies);
+    }
+
+    #[test]
+    fn session_prefix_key_identifies_a_conversation_across_turns() {
+        let a1 =
+            br#"{"model":"claude","system":"be helpful","messages" : [ {"role":"user","content":"fix } \"parser\""}]}"#;
+        let a2 = br#"{"model":"claude","system":"be helpful","messages" : [ {"role":"user","content":"fix } \"parser\""},{"role":"assistant","content":"ok"}]}"#;
+        let a3 =
+            br#"{"model":"claude","system":"be helpful","messages" : [ {"role":"user","content":"fix } \"lexer\""}]}"#;
+        let b1 = br#"{"model":"claude","system":"be helpful","messages" : [ {"role":"user","content":"fix lexer"}]}"#;
+        assert_eq!(session_prefix_key(a1), session_prefix_key(a2));
+        assert!(session_prefix_key(a1).is_some());
+        assert_ne!(session_prefix_key(a1), session_prefix_key(a3), "differs after embedded brace in string");
+        assert_ne!(session_prefix_key(a1), session_prefix_key(b1));
+        // OpenAI style: system or developer message first, then user message
+        let o1 = br#"{"model":"gpt-4o","messages":[{"role":"system","content":"be helpful"},{"role":"user","content":"one"}]}"#;
+        let o2 = br#"{"model":"gpt-4o","messages":[{"role":"system","content":"be helpful"},{"role":"user","content":"one"},{"role":"assistant","content":"hi"}]}"#;
+        let o3 = br#"{"model":"gpt-4o","messages":[{"role":"system","content":"be helpful"},{"role":"user","content":"two"}]}"#;
+        assert_eq!(session_prefix_key(o1), session_prefix_key(o2));
+        assert_ne!(session_prefix_key(o1), session_prefix_key(o3));
+        let dev1 = br#"{"input":[{"role":"developer","content":"sys"},{"role":"user","content":"u1"}]}"#;
+        let dev2 = br#"{"input":[{"role":"developer","content":"sys"},{"role":"user","content":"u2"}]}"#;
+        assert!(session_prefix_key(dev1).is_some());
+        assert_ne!(session_prefix_key(dev1), session_prefix_key(dev2));
+        let gem = br#"{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}"#;
+        assert!(session_prefix_key(gem).is_some());
+        for bad in [
+            &b"not json at all"[..],
+            br#"{"messages":[123]}"#,
+            br#"{"messages":[{"a":"unclosed"#,
+            br#"{"messages":123}"#,
+        ] {
+            assert_eq!(session_prefix_key(bad), None, "{:?}", String::from_utf8_lossy(bad));
+        }
+    }
+
+    #[test]
+    fn last_uses_tracks_when_each_base_is_last_needed() {
+        let recs: Vec<Record> =
+            [0, 1, 1, 3, 0].into_iter().map(|back| Record { meta: vec![], back, stored: 0, offset: 0 }).collect();
+        // rec 0 used by 1 and 3 -> last_use[0] = 3; rec 1 used by 2 -> last_use[1] = 2; 2,3,4 unused
+        assert_eq!(last_uses(&recs), vec![3, 2, 0, 0, 0]);
+        // scan a file where one base (record 0) is used by two later records (1 and 2)
+        let base = request("branch", 1);
+        let s = String::from_utf8_lossy(&base);
+        let c1 = Bytes::from(format!("{} alpha", &s[..s.len() - 40]));
+        let c2 = Bytes::from(format!("{s} beta"));
+        let file = write(4, &[(vec![], base.clone()), (vec![], c1.clone()), (vec![], c2.clone())]);
+        let r = open(&file).unwrap();
+        assert_eq!(r.records()[1].back, 1);
+        assert_eq!(r.records()[2].back, 2);
+        assert_eq!(
+            scanned(&file).unwrap(),
+            vec![(vec![], base.to_vec()), (vec![], c1.to_vec()), (vec![], c2.to_vec())]
+        );
+    }
+
+    #[test]
+    fn fallback_is_capped_at_four_recent_candidates() {
+        let random = |tag: &str, n: usize| -> String {
+            (0..n).map(|i| hex(&codec::hash(format!("{tag}{i}").as_bytes()))).collect()
+        };
+        let shared = random("mid", 64);
+        let base = Bytes::from(format!("{}{shared}{}", random("b1", 32), random("b2", 32)));
+        let target = Bytes::from(format!("{}{shared}{}", random("t1", 32), random("t2", 32)));
+        let filler = |k: usize| Bytes::from(random(&format!("f{k}"), 128));
+        // 3 fillers between base and target -> base is 4th newest -> found in fallback
+        let recs4 = vec![
+            (vec![], base.clone()),
+            (vec![], filler(1)),
+            (vec![], filler(2)),
+            (vec![], filler(3)),
+            (vec![], target.clone()),
+        ];
+        assert_eq!(open(&write(16, &recs4)).unwrap().records()[4].back, 4);
+        // 4 fillers between base and target -> base is 5th newest -> outside the 4-try fallback cap
+        let recs5 = vec![
+            (vec![], base),
+            (vec![], filler(1)),
+            (vec![], filler(2)),
+            (vec![], filler(3)),
+            (vec![], filler(4)),
+            (vec![], target),
+        ];
+        assert_eq!(open(&write(16, &recs5)).unwrap().records()[5].back, 0);
+    }
+
+    #[test]
+    fn keyed_index_evicts_oldest_past_cap_and_updates_in_place() {
+        let mut keyed = Keyed { max_bytes: 35, ..Keyed::default() };
+        let mk =
+            |index: u64, len: usize| Arc::new(Recent { index, body: Bytes::from(vec![0u8; len]), depth: 0, chain: 0 });
+        let k1 = codec::hash(b"k1");
+        let k2 = codec::hash(b"k2");
+        let k3 = codec::hash(b"k3");
+        keyed.insert(k1, mk(0, 37), 4); // over max_bytes: skipped
+        assert!(keyed.map.is_empty());
+        keyed.insert(k1, mk(0, 35), 4); // exactly max_bytes: kept
+        assert_eq!((keyed.map.len(), keyed.bytes), (1, 35));
+        keyed.insert(k1, mk(0, 10), 2);
+        keyed.insert(k2, mk(1, 20), 2);
+        keyed.insert(k1, mk(2, 15), 2); // update k1 in place (total 35 == max_bytes)
+        assert_eq!((keyed.map.len(), keyed.bytes), (2, 35));
+        keyed.insert(k3, mk(3, 5), 2); // evicts k2 (oldest), keeps updated k1
+        assert!(!keyed.map.contains_key(&k2));
+        assert_eq!(keyed.map[&k1].index, 2);
+        assert_eq!((keyed.map.len(), keyed.bytes), (2, 20));
+        // byte-budget eviction with count room to spare
+        keyed.insert(k2, mk(4, 25), 4); // 20 + 25 = 45 > 35 -> evicts k1 (15), leaves k3 (5) + k2 (25) = 30
+        assert!(!keyed.map.contains_key(&k1));
+        assert_eq!((keyed.map.len(), keyed.bytes), (2, 30));
+        assert_eq!(keyed.order.len(), 2);
     }
 
     #[test]

@@ -19,10 +19,15 @@ use sha2::{Digest, Sha256};
 
 use crate::codec::{self, Error};
 use crate::store::{Scope, Store};
-use crate::{ENCODING, ERROR, KEEP, KEPT, hex};
+use crate::{ENCODING, ERROR, KEEP, KEPT, VERSION, hex};
 
 /// What the inner service is given: the original body, or a rebuilt one.
 pub type InnerBody<B> = Either<B, Full<Bytes>>;
+
+/// Extension placed on requests rebuilt from a DPD1 delta: the base body's SHA-256, so a recording
+/// inner service can delta the recorded body against the exact base the client named.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BaseHash(pub codec::Hash);
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -117,7 +122,7 @@ where
         Box::pin(async move {
             let (mut parts, body) = request.into_parts();
             let scope = scope(&layer.config, &parts.headers);
-            let (body, hash) = match layer.rebuild(&scope, body, delta).await {
+            let (body, hash, base_hash) = match layer.rebuild(&scope, body, delta).await {
                 Ok(rebuilt) => rebuilt,
                 Err(e) => {
                     layer.stats.refused.fetch_add(1, Ordering::Relaxed);
@@ -128,6 +133,9 @@ where
             if delta {
                 parts.headers.remove(CONTENT_ENCODING);
             }
+            if let Some(base_hash) = base_hash {
+                parts.extensions.insert(BaseHash(base_hash));
+            }
             parts.headers.insert(CONTENT_LENGTH, HeaderValue::from(body.len()));
             if keep {
                 layer.store.put(&scope, hash, body.clone());
@@ -136,6 +144,7 @@ where
             let mut response = inner.call(Request::from_parts(parts, Either::Right(Full::new(body)))).await?;
             if keep {
                 response.headers_mut().insert(KEPT, HeaderValue::from_str(&hex(&hash)).expect("hex is a valid header"));
+                response.headers_mut().insert(VERSION, HeaderValue::from_static("2"));
             }
             Ok(response)
         })
@@ -143,8 +152,14 @@ where
 }
 
 impl Dpd1Layer {
-    /// The body the client built, and its hash: read in full (at most `max_body`), and rebuilt if a delta.
-    async fn rebuild<B>(&self, scope: &Scope, body: B, delta: bool) -> Result<(Bytes, codec::Hash), Error>
+    /// The body the client built, its hash, and (for a delta) the base hash it named: read in full
+    /// (at most `max_body`), and rebuilt if a delta.
+    async fn rebuild<B>(
+        &self,
+        scope: &Scope,
+        body: B,
+        delta: bool,
+    ) -> Result<(Bytes, codec::Hash, Option<codec::Hash>), Error>
     where
         B: Body<Data = Bytes>,
         B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
@@ -157,7 +172,7 @@ impl Dpd1Layer {
         };
         if !delta {
             let hash = codec::hash(&wire);
-            return Ok((wire, hash));
+            return Ok((wire, hash, None));
         }
         let (header, frame) = codec::parse(&wire, max)?;
         let base = self.store.get(scope, &header.base).ok_or(Error::UnknownBase)?;
@@ -165,7 +180,7 @@ impl Dpd1Layer {
         self.stats.deltas.fetch_add(1, Ordering::Relaxed);
         self.stats.delta_bytes.fetch_add(wire.len() as u64, Ordering::Relaxed);
         self.stats.rebuilt_bytes.fetch_add(target.len() as u64, Ordering::Relaxed);
-        Ok((Bytes::from(target), header.target))
+        Ok((Bytes::from(target), header.target, Some(header.base)))
     }
 }
 
