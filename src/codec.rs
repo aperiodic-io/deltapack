@@ -546,8 +546,8 @@ mod tests {
         assert_eq!(pick_version(true, MAX_WINDOW, 0), VERSION_2);
         assert_eq!(pick_version(true, MAX_WINDOW, 1), VERSION_1);
         assert_eq!(pick_version(false, 10, 10), VERSION_1);
-        assert!(!use_ldm(LDM_THRESHOLD));
-        assert!(use_ldm(LDM_THRESHOLD + 1));
+        assert!(!use_ldm(1 << 20));
+        assert!(use_ldm((1 << 20) + 1));
     }
 
     #[test]

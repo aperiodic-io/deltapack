@@ -76,7 +76,7 @@ struct Recent {
 #[derive(Debug)]
 struct Keyed {
     map: HashMap<Hash, Arc<Recent>>,
-    order: VecDeque<(Hash, u64)>,
+    order: VecDeque<Hash>,
     bytes: usize,
     max_bytes: usize,
 }
@@ -93,21 +93,17 @@ impl Keyed {
         if len > self.max_bytes {
             return;
         }
-        if let Some(old) = self.map.insert(key, rec.clone()) {
+        if let Some(old) = self.map.insert(key, rec) {
             self.bytes -= old.body.len();
+            self.order.retain(|k| *k != key);
         }
         self.bytes += len;
-        self.order.push_back((key, rec.index));
+        self.order.push_back(key);
         while self.map.len() > max_entries || self.bytes > self.max_bytes {
-            let Some((k, idx)) = self.order.pop_front() else { break };
-            if self.map.get(&k).is_some_and(|cur| cur.index == idx)
-                && let Some(removed) = self.map.remove(&k)
-            {
+            let Some(k) = self.order.pop_front() else { break };
+            if let Some(removed) = self.map.remove(&k) {
                 self.bytes -= removed.body.len();
             }
-        }
-        if self.order.len() > max_entries.saturating_mul(4) {
-            self.order.retain(|(k, idx)| self.map.get(k).is_some_and(|cur| cur.index == *idx));
         }
     }
 }
@@ -168,12 +164,12 @@ impl<W: Write> Writer<W> {
         let in_window = |r: &Recent| self.next - r.index <= self.window as u64;
         let fits = |r: &Recent| r.depth + 1 < MAX_DEPTH && r.chain + body.len() <= MAX_CHAIN_BYTES;
 
-        // Keyed candidates first (DPD1 base_hint, then session keys), deduplicated by index.
+        // Keyed candidates first (DPD1 base_hint, then session keys), deduplicated by record.
         let mut keyed_candidates: Vec<Arc<Recent>> = Vec::new();
         let mut push_keyed = |key: &Hash| {
             if let Some(r) = self.keyed.map.get(key)
                 && in_window(r)
-                && !keyed_candidates.iter().any(|c| c.index == r.index)
+                && !keyed_candidates.iter().any(|c| Arc::ptr_eq(c, r))
             {
                 keyed_candidates.push(r.clone());
             }
@@ -208,7 +204,7 @@ impl<W: Write> Writer<W> {
                 let mut tried = 0;
                 let fallback = keyed_candidates
                     .iter()
-                    .chain(self.recent.iter().rev().filter(|r| !keyed_candidates.iter().any(|k| k.index == r.index)));
+                    .chain(self.recent.iter().rev().filter(|r| !keyed_candidates.iter().any(|k| Arc::ptr_eq(k, r))));
                 for r in fallback {
                     if !fits(r) {
                         continue;
@@ -245,16 +241,13 @@ impl<W: Write> Writer<W> {
         let index = self.next;
         self.next += 1;
         let chain = chain + body.len();
-        let rec = Arc::new(Recent { index, body, depth, chain });
-        let recent_cap = self.window.min(RECENT_WINDOW);
-        if recent_cap > 0 {
+        if self.window != 0 {
+            let rec = Arc::new(Recent { index, body, depth, chain });
             self.recent.push_back(rec.clone());
-            if self.recent.len() > recent_cap {
+            if self.recent.len() > self.window.min(RECENT_WINDOW) {
                 self.recent.pop_front();
             }
-        }
-        let keyed_cap = self.window.min(MAX_KEYED);
-        if keyed_cap > 0 {
+            let keyed_cap = self.window.min(MAX_KEYED);
             self.keyed.insert(hash, rec.clone(), keyed_cap);
             for k in hashed_keys {
                 self.keyed.insert(k, rec.clone(), keyed_cap);
@@ -441,7 +434,7 @@ impl<R: Read + Seek> Reader<R> {
         for i in 0..self.records.len() {
             let body = self.in_order(i, &last, &mut live)?;
             f(&self.records[i], &body)?;
-            if last[i] > i {
+            if last[i] != 0 {
                 live.insert(i, body);
             }
         }
@@ -717,7 +710,7 @@ impl<R: Read + Seek> Iterator for Records<R> {
         self.next += 1;
         match self.reader.in_order(i, &self.last, &mut self.live) {
             Ok(body) => {
-                if self.last[i] > i {
+                if self.last[i] != 0 {
                     self.live.insert(i, body.clone());
                 }
                 Some(Ok((self.reader.records[i].clone(), body)))
@@ -996,6 +989,26 @@ mod tests {
                 assert!(Reader::open(Cursor::new(&file[..cut]), 1 << 20).is_err(), "{cut}");
             }
             assert!(Reader::open(Cursor::new(&file), 1 << 20).unwrap().records().is_empty());
+        }
+
+        #[test]
+        fn v2_sealed_files_with_base_hash_still_read_back() {
+            let k = key(9);
+            let salt = [42u8; 16];
+            let sealer = seal::Sealer::new(&k, &salt);
+            let body = b"legacy sealed body";
+            let delta = codec::encode_v1(b"", &codec::hash(b""), body, &codec::hash(body));
+            let sealed = sealer.seal(0, 0, b"m0", &delta).unwrap();
+            let mut file = b"DPK1\x02\x04".to_vec();
+            file.extend_from_slice(&salt);
+            file.extend_from_slice(&k.id());
+            write_varint(&mut file, 0).unwrap();
+            write_varint(&mut file, 2).unwrap();
+            file.extend_from_slice(b"m0");
+            write_varint(&mut file, sealed.len() as u64).unwrap();
+            file.extend_from_slice(&sealed);
+            let mut r = Reader::open(Cursor::new(&file), 1 << 20).unwrap().with_key(&k).unwrap();
+            assert_eq!(r.get(0).unwrap(), body);
         }
     }
     use crate::hex;
@@ -1287,8 +1300,9 @@ mod tests {
 
     #[test]
     fn session_prefix_key_identifies_a_conversation_across_turns() {
-        let a1 = br#"{"model":"claude","system":"be helpful","messages" : [ {"role":"user","content":"fix \"parser\" {}"}]}"#;
-        let a2 = br#"{"model":"claude","system":"be helpful","messages" : [ {"role":"user","content":"fix \"parser\" {}"},{"role":"assistant","content":"ok"}]}"#;
+        let a1 =
+            br#"{"model":"claude","system":"be helpful","messages" : [ {"role":"user","content":"fix } \"parser\""}]}"#;
+        let a2 = br#"{"model":"claude","system":"be helpful","messages" : [ {"role":"user","content":"fix } \"parser\""},{"role":"assistant","content":"ok"}]}"#;
         let b1 = br#"{"model":"claude","system":"be helpful","messages" : [ {"role":"user","content":"fix lexer"}]}"#;
         assert_eq!(session_prefix_key(a1), session_prefix_key(a2));
         assert!(session_prefix_key(a1).is_some());
@@ -1374,8 +1388,10 @@ mod tests {
         let k1 = codec::hash(b"k1");
         let k2 = codec::hash(b"k2");
         let k3 = codec::hash(b"k3");
-        keyed.insert(k1, mk(0, 36), 4); // over max_bytes: skipped
+        keyed.insert(k1, mk(0, 37), 4); // over max_bytes: skipped
         assert!(keyed.map.is_empty());
+        keyed.insert(k1, mk(0, 35), 4); // exactly max_bytes: kept
+        assert_eq!((keyed.map.len(), keyed.bytes), (1, 35));
         keyed.insert(k1, mk(0, 10), 2);
         keyed.insert(k2, mk(1, 20), 2);
         keyed.insert(k1, mk(2, 15), 2); // update k1 in place (total 35 == max_bytes)
@@ -1388,11 +1404,7 @@ mod tests {
         keyed.insert(k2, mk(4, 25), 4); // 20 + 25 = 45 > 35 -> evicts k1 (15), leaves k3 (5) + k2 (25) = 30
         assert!(!keyed.map.contains_key(&k1));
         assert_eq!((keyed.map.len(), keyed.bytes), (2, 30));
-        // repeated updates compact `order`
-        for idx in 5..20u64 {
-            keyed.insert(k2, mk(idx, 10), 2);
-        }
-        assert!(keyed.order.len() <= 8, "order compacted: {}", keyed.order.len());
+        assert_eq!(keyed.order.len(), 2);
     }
 
     #[test]

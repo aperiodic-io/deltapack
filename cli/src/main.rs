@@ -1209,6 +1209,24 @@ mod websocket {
 /// meta is the time, method, path, content type and the encoding `body` is still in; for an OTLP
 /// trace or log export, then its trace ids (`show::trace_ids`).
 // ponytail: one writer behind a lock; a writer per shard if recording limits throughput
+/// Session keys for a recorded body: OTLP trace ids when present, else the plain JSON request's
+/// conversation prefix (when not already keyed by a DPD1 base hash and not still encoded).
+fn record_keys(ids: Option<&str>, has_base_hint: bool, encoding: &str, body: &[u8]) -> Vec<Vec<u8>> {
+    if let Some(ids) = ids {
+        if ids != "-" && ids != "?" {
+            return ids.split(',').map(|id| id.as_bytes().to_vec()).collect();
+        }
+        return Vec::new();
+    }
+    if !has_base_hint
+        && encoding == "-"
+        && let Some(key) = log::session_prefix_key(body)
+    {
+        return vec![key.to_vec()];
+    }
+    Vec::new()
+}
+
 async fn store(record: &Recorder, parts: &http::request::Parts, encoding: &str, body: Bytes) {
     let path = parts.uri.path_and_query().map_or("/", |p| p.as_str());
     let ct = parts.headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(|v| v.replace(' ', ""));
@@ -1221,20 +1239,11 @@ async fn store(record: &Recorder, parts: &http::request::Parts, encoding: &str, 
     let append = move || {
         // an OTLP batch's trace ids, so `log show --trace` skips the batches of other traces,
         // and the writer keys each export by its traces
-        let mut owned_keys: Vec<Vec<u8>> = Vec::new();
-        if let Some(signal) = signal {
-            // a body still in a coding deltapack cannot decode is not read: its ids are unknown
-            let ids = if encoding == "-" { show::trace_ids(signal, &body) } else { "?".into() };
-            if ids != "-" && ids != "?" {
-                owned_keys.extend(ids.split(',').map(|id| id.as_bytes().to_vec()));
-            }
+        let ids = signal.map(|s| if encoding == "-" { show::trace_ids(s, &body) } else { "?".into() });
+        if let Some(ids) = &ids {
             meta = format!("{meta} {ids}");
-        } else if base_hint.is_none()
-            && encoding == "-"
-            && let Some(key) = log::session_prefix_key(&body)
-        {
-            owned_keys.push(key.to_vec());
         }
+        let owned_keys = record_keys(ids.as_deref(), base_hint.is_some(), &encoding, &body);
         let key_refs: Vec<&[u8]> = owned_keys.iter().map(Vec::as_slice).collect();
         lock(&record).append_keyed(meta.as_bytes(), body, base_hint.as_ref(), &key_refs)
     };
@@ -2524,5 +2533,16 @@ mod tests {
         let mut left: Vec<&str> = h.keys().map(|k| k.as_str()).collect();
         left.sort();
         assert_eq!(left, ["authorization", "content-type"]);
+    }
+
+    #[test]
+    fn record_keys_selects_trace_ids_or_plain_request_prefix() {
+        let json = br#"{"messages":[{"role":"user","content":"hi"}]}"#;
+        assert_eq!(record_keys(Some("aaa,bbb"), false, "-", json), vec![b"aaa".to_vec(), b"bbb".to_vec()]);
+        assert!(record_keys(Some("-"), false, "-", json).is_empty());
+        assert!(record_keys(Some("?"), false, "-", json).is_empty());
+        assert_eq!(record_keys(None, false, "-", json), vec![log::session_prefix_key(json).unwrap().to_vec()]);
+        assert!(record_keys(None, true, "-", json).is_empty(), "DPD1 base_hint already names the base");
+        assert!(record_keys(None, false, "lz4", json).is_empty(), "still-encoded body is not parsed");
     }
 }
